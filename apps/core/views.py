@@ -1,8 +1,8 @@
 from urllib.parse import parse_qs, urlparse
 
-import requests
 from django.conf import settings
 from django.contrib.auth.mixins import LoginRequiredMixin
+from django.core.paginator import Paginator
 from django.db import transaction
 from django.db.models import Count
 from django.http import JsonResponse
@@ -12,19 +12,15 @@ from django.views.generic import FormView, TemplateView
 
 from .forms import CreatorSuggestionForm
 from .models import Creator, CuratorVote
+from .scraper import verify_token_in_profile
 
 
-def scrape_profile_bio(url):
-    if settings.DEBUG:
-        parsed = urlparse(url)
-        params = parse_qs(parsed.query)
-        return params.get("bio", [""])[0]
-    try:
-        resp = requests.get(url, timeout=10)
-        resp.raise_for_status()
-        return resp.text
-    except requests.RequestException:
-        return ""
+def _mock_scrape_bio(url):
+    parsed = urlparse(url)
+    return parse_qs(parsed.query).get("bio", [""])[0]
+
+
+PAGE_SIZE = 100
 
 
 class LeaderboardView(TemplateView):
@@ -32,7 +28,7 @@ class LeaderboardView(TemplateView):
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        creators = Creator.objects.annotate(
+        queryset = Creator.objects.annotate(
             vote_count=Count("votes")
         ).order_by("-vote_count", "name")
 
@@ -45,8 +41,11 @@ class LeaderboardView(TemplateView):
         else:
             user_votes = set()
 
-        ctx["app_prefix"] = "clar"
-        ctx["idp_home_url"] = "http://127.0.0.1:9001/"
+        paginator = Paginator(queryset, PAGE_SIZE)
+        page_number = self.request.GET.get("page", 1)
+        page_obj = paginator.get_page(page_number)
+
+        ctx["page_obj"] = page_obj
         ctx["creators"] = [
             {
                 "id": c.pk,
@@ -61,7 +60,7 @@ class LeaderboardView(TemplateView):
                     )
                 ),
             }
-            for c in creators
+            for c in page_obj.object_list
         ]
         ctx["is_authenticated"] = self.request.user.is_authenticated
         ctx["ingest_form"] = CreatorSuggestionForm()
@@ -157,12 +156,35 @@ class VerifyView(LoginRequiredMixin, View):
                 status=400,
             )
 
-        page_text = scrape_profile_bio(social_link.url)
-        if creator.verification_token in page_text:
-            creator.is_verified = True
-            creator.claimed_by_did = request.user.username
-            creator.verification_token = ""
-            creator.save(update_fields=["is_verified", "claimed_by_did", "verification_token"])
+        url = social_link.url
+        token = creator.verification_token
+
+        if settings.DEBUG:
+            page_text = _mock_scrape_bio(url)
+            token_found = token in page_text
+        else:
+            try:
+                token_found = verify_token_in_profile(url, token)
+            except Exception:
+                return JsonResponse(
+                    {
+                        "valid": False,
+                        "error": (
+                            "Target platform profile could not be reached. "
+                            "Verify link accessibility."
+                        ),
+                    },
+                    status=503,
+                )
+
+        if token_found:
+            with transaction.atomic():
+                creator.is_verified = True
+                creator.claimed_by_did = request.user.username
+                creator.verification_token = ""
+                creator.save(
+                    update_fields=["is_verified", "claimed_by_did", "verification_token"]
+                )
             return JsonResponse(
                 {
                     "valid": True,

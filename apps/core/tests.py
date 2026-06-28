@@ -1,3 +1,5 @@
+import unittest.mock
+
 from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
 from django.urls import reverse
@@ -5,6 +7,7 @@ from django.urls import reverse
 from .auth import MyOIDCAuthenticationBackend
 from .forms import CreatorSuggestionForm, normalize_url
 from .models import Creator, CuratorVote, SocialLink, SocialPlatform
+from .scraper import verify_token_in_profile
 
 UserModel = get_user_model()
 
@@ -269,6 +272,77 @@ class IngestViewTest(TestCase):
                 "platform": self.platform.pk,
                 "url": "https://www.rumble.com/c/testing",
             },
+        )
+        self.assertEqual(resp.status_code, 400)
+        data = resp.json()
+        self.assertFalse(data["valid"])
+
+
+class ScraperUnitTest(TestCase):
+    @unittest.mock.patch("urllib.request.urlopen")
+    def test_token_found_in_response(self, mock_urlopen):
+        mock_urlopen.return_value.__enter__.return_value.read.return_value = (
+            b"some profile content with token-abc-123 inside"
+        )
+        result = verify_token_in_profile("https://x.com/user", "token-abc-123")
+        self.assertTrue(result)
+
+    @unittest.mock.patch("urllib.request.urlopen")
+    def test_token_not_found(self, mock_urlopen):
+        mock_urlopen.return_value.__enter__.return_value.read.return_value = (
+            b"no token here"
+        )
+        result = verify_token_in_profile("https://x.com/user", "missing-token")
+        self.assertFalse(result)
+
+    @unittest.mock.patch("urllib.request.urlopen")
+    def test_network_error_returns_false(self, mock_urlopen):
+        mock_urlopen.side_effect = TimeoutError("connection timed out")
+        result = verify_token_in_profile("https://x.com/user", "any-token")
+        self.assertFalse(result)
+
+    @unittest.mock.patch("urllib.request.urlopen")
+    def test_http_error_returns_false(self, mock_urlopen):
+        from urllib.error import HTTPError
+        mock_urlopen.side_effect = HTTPError(
+            "https://x.com/user", 403, "Forbidden", {}, None
+        )
+        result = verify_token_in_profile("https://x.com/user", "any-token")
+        self.assertFalse(result)
+
+
+class VerifyProductionModeTest(TestCase):
+    def setUp(self):
+        self.user = UserModel.objects.create_user("did:key:prod-verify")
+        self.creator = Creator.objects.create(name="Prod Creator")
+        self.platform = SocialPlatform.objects.create(label="X", slug="x")
+        self.client.force_login(self.user)
+        SocialLink.objects.create(
+            creator=self.creator,
+            platform=self.platform,
+            url="https://x.com/produser",
+        )
+
+    @override_settings(DEBUG=False)
+    @unittest.mock.patch("apps.core.views.verify_token_in_profile")
+    def test_production_verify_calls_scraper(self, mock_scraper):
+        mock_scraper.return_value = True
+        resp = self.client.post(
+            reverse("core:verify", kwargs={"creator_id": self.creator.pk})
+        )
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertTrue(data["verified"])
+        mock_scraper.assert_called_once_with(
+            "https://x.com/produser", str(self.creator.verification_token)
+        )
+
+    @override_settings(DEBUG=False)
+    @unittest.mock.patch("apps.core.views.verify_token_in_profile")
+    def test_production_verify_token_mismatch(self, mock_scraper):
+        mock_scraper.return_value = False
+        resp = self.client.post(
+            reverse("core:verify", kwargs={"creator_id": self.creator.pk})
         )
         self.assertEqual(resp.status_code, 400)
         data = resp.json()
