@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{% block title %}CLAR — Curated Ledger of Authority & Ranking{% endblock %}</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: #0B0F19;
+      color: #E2E8F0;
+      font-family: "SF Mono", "Fira Code", "Cascadia Code", "JetBrains Mono", ui-monospace, monospace;
+      font-size: 14px;
+      line-height: 1.5;
+      min-height: 100vh;
+    }
+    a { color: #10B981; text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .text-muted { color: #64748B; }
+    .text-green { color: #10B981; }
+    .badge {
+      display: inline-block;
+      padding: 0.125rem 0.5rem;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+    }
+    .badge-verified { background: #10B981; color: #0B0F19; }
+    .badge-unverified { background: #1E293B; color: #64748B; }
+    h1, h2, h3 { font-weight: 600; letter-spacing: -0.02em; }
+    @keyframes pulse { 0%,100% { opacity:1; } 50% { opacity:0.4; } }
+    .container { max-width: 1200px; margin: 0 auto; padding: 0 1rem; }
+    {% block extra_style %}{% endblock %}
+  </style>
+</head>
+<body>
+  {% include "core/includes/_ecosystem_bar.html" %}
+  {% include "core/includes/_standard_header.html" %}
+  {% include "core/includes/_nav.html" %}
+  <main class="container" style="padding-top:1.5rem;">
+    {% block content %}{% endblock %}
+  </main>
+  {% block extra_script %}{% endblock %}
+  <script>
+    document.addEventListener("DOMContentLoaded", function () {
+      var badge = document.getElementById("meshBadge");
+      if (!badge) return;
+      var url = "{{ idp_home_url|default:'http://127.0.0.1:9001/' }}";
+      var ctrl = new AbortController();
+      setTimeout(function () { ctrl.abort(); }, 300);
+      fetch(url, { signal: ctrl.signal, mode: 'no-cors' })
+        .then(function () { badge.style.display = ''; })
+        .catch(function () {});
+    });
+  </script>
+</body>
+</html>

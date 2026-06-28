@@ -1,0 +1,405 @@
+{% extends "core/base.html" %}
+{% load static %}
+
+{% block title %}CLAR — Leaderboard{% endblock %}
+
+{% block extra_style %}
+  .leaderboard-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-top: 1.5rem;
+  }
+  .leaderboard-table th,
+  .leaderboard-table td {
+    padding: 0.75rem 0.5rem;
+    text-align: left;
+    border-bottom: 1px solid #1E293B;
+  }
+  .leaderboard-table th {
+    color: #64748B;
+    font-size: 0.7rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    border-bottom: 2px solid #1E293B;
+  }
+  .leaderboard-table tr:hover { background: rgba(16, 185, 129, 0.04); }
+  .leaderboard-table tr.hl-local { background: rgba(16, 185, 129, 0.08); }
+  .leaderboard-table tr.hl-local:hover { background: rgba(16, 185, 129, 0.12); }
+  .rank-num { color: #64748B; font-size: 0.85rem; width: 2.5rem; }
+  .checkbox-cell { width: 3rem; text-align: center; }
+  .vote-checkbox {
+    width: 1.1rem;
+    height: 1.1rem;
+    accent-color: #10B981;
+    cursor: pointer;
+  }
+  .vote-checkbox:disabled { opacity: 0.35; cursor: not-allowed; }
+  .vote-count {
+    font-variant-numeric: tabular-nums;
+    min-width: 3rem;
+    text-align: right;
+  }
+  .social-links {
+    display: flex;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+  }
+  .social-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.125rem 0.4rem;
+    border: 1px solid #1E293B;
+    border-radius: 4px;
+    font-size: 0.7rem;
+    color: #94A3B8;
+  }
+  .social-link:hover { border-color: #10B981; color: #10B981; }
+  .leaderboard-meta {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 1rem 0;
+    border-bottom: 1px solid #1E293B;
+  }
+  .leaderboard-meta h1 {
+    font-size: 1.25rem;
+    color: #F1F5F9;
+  }
+  .leaderboard-meta .meta-sub {
+    color: #64748B;
+    font-size: 0.8rem;
+  }
+  .sync-toast {
+    position: fixed;
+    bottom: 1.5rem;
+    right: 1.5rem;
+    padding: 0.5rem 1rem;
+    background: #0B0F19;
+    border: 1px solid #10B981;
+    border-radius: 6px;
+    color: #10B981;
+    font-size: 0.75rem;
+    font-family: inherit;
+    opacity: 0;
+    transition: opacity 0.25s ease;
+    pointer-events: none;
+  }
+  .sync-toast.show { opacity: 1; }
+  .ingest-panel {
+    margin-top: 2rem;
+    padding: 1.25rem;
+    border: 1px solid #1E293B;
+    border-radius: 8px;
+    background: rgba(16, 185, 129, 0.02);
+  }
+  .ingest-panel h2 {
+    font-size: 0.9rem;
+    color: #F1F5F9;
+    margin-bottom: 0.75rem;
+  }
+  .ingest-form { display: flex; gap: 0.75rem; flex-wrap: wrap; align-items: end; }
+  .ingest-form label { font-size: 0.7rem; color: #64748B; display: block; margin-bottom: 0.2rem; }
+  .ingest-form input,
+  .ingest-form select,
+  .ingest-form textarea {
+    background: #1E293B;
+    border: 1px solid #334155;
+    border-radius: 4px;
+    color: #E2E8F0;
+    padding: 0.4rem 0.6rem;
+    font-size: 0.8rem;
+    font-family: inherit;
+  }
+  .ingest-form input:focus,
+  .ingest-form select:focus,
+  .ingest-form textarea:focus { outline: none; border-color: #10B981; }
+  .ingest-form .field-group { display: flex; flex-direction: column; }
+  .ingest-form .btn {
+    background: #10B981;
+    color: #0B0F19;
+    border: none;
+    border-radius: 4px;
+    padding: 0.4rem 1rem;
+    font-size: 0.8rem;
+    font-family: inherit;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .ingest-form .btn:hover { background: #059669; }
+  .ingest-error { color: #EF4444; font-size: 0.75rem; margin-top: 0.5rem; }
+  .ingest-success { color: #10B981; font-size: 0.75rem; margin-top: 0.5rem; }
+  .sr-hidden { display: none !important; }
+{% endblock %}
+
+{% block content %}
+  <div class="leaderboard-meta">
+    <div>
+      <h1>Leaderboard</h1>
+      <span class="meta-sub">{{ creators|length }} entries · ranked by curator votes</span>
+    </div>
+    <div>
+      {% if is_authenticated %}
+        <span class="badge badge-verified">authenticated</span>
+      {% else %}
+        <span class="badge badge-unverified">browsing — local state</span>
+      {% endif %}
+    </div>
+  </div>
+
+  <table class="leaderboard-table" id="leaderboard">
+    <thead>
+      <tr>
+        <th>#</th>
+        <th class="checkbox-cell">{% if is_authenticated %}✓{% endif %}</th>
+        <th>Creator</th>
+        <th>Links</th>
+        <th>Votes</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for c in creators %}
+      <tr data-creator-id="{{ c.id }}" class="{% if c.checked %}hl-local{% endif %}">
+        <td class="rank-num">{{ forloop.counter }}</td>
+        <td class="checkbox-cell">
+          <input
+            type="checkbox"
+            class="vote-checkbox"
+            data-creator-id="{{ c.id }}"
+            {% if c.checked %}checked{% endif %}
+            {% if not is_authenticated %}disabled{% endif %}
+          >
+        </td>
+        <td>
+          <strong>{{ c.name }}</strong>
+          {% if c.bio %}
+            <br><span class="text-muted" style="font-size:0.75rem;">{{ c.bio|truncatewords:20 }}</span>
+          {% endif %}
+          {% if c.is_verified %}
+            <span class="badge badge-verified" style="margin-left:0.5rem;">verified</span>
+          {% endif %}
+        </td>
+        <td>
+          <div class="social-links">
+            {% for link in c.social_links %}
+              <a href="{{ link.url }}" class="social-link" target="_blank" rel="noopener">
+                {{ link.platform__label }}
+              </a>
+            {% empty %}
+              <span class="text-muted" style="font-size:0.7rem;">—</span>
+            {% endfor %}
+          </div>
+        </td>
+        <td class="vote-count">
+          <span class="vote-count-value" data-creator-id="{{ c.id }}">{{ c.vote_count }}</span>
+        </td>
+      </tr>
+      {% empty %}
+      <tr>
+        <td colspan="5" class="text-muted" style="text-align:center;padding:3rem 0;">
+          No creators registered yet.
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+
+  <div class="ingest-panel">
+    <h2>Suggest a Creator</h2>
+    <form class="ingest-form" id="ingestForm">
+      <div class="field-group">
+        <label for="id_name">Name</label>
+        <input type="text" name="name" id="id_name" maxlength="255" required>
+      </div>
+      <div class="field-group">
+        <label for="id_bio">Bio</label>
+        <textarea name="bio" id="id_bio" rows="1"></textarea>
+      </div>
+      <div class="field-group">
+        <label for="id_platform">Platform</label>
+        <select name="platform" id="id_platform">
+          {% for p in ingest_form.platform.field.queryset %}
+            <option value="{{ p.pk }}">{{ p.label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field-group">
+        <label for="id_url">Profile URL</label>
+        <input type="url" name="url" id="id_url" maxlength="2048" required>
+      </div>
+      <button type="submit" class="btn">Submit</button>
+    </form>
+    <div id="ingestFeedback" class="ingest-success" style="display:none;"></div>
+  </div>
+
+  <div id="syncToast" class="sync-toast">&#9679; grid synchronized</div>
+{% endblock %}
+
+{% block extra_script %}
+<script>
+  (function() {
+    var csrfToken = '{{ csrf_token }}';
+    var isAuth = {{ is_authenticated|lower }};
+    var tableBody = document.querySelector('#leaderboard tbody');
+
+    function showToast(msg) {
+      var t = document.getElementById('syncToast');
+      t.textContent = msg;
+      t.classList.add('show');
+      setTimeout(function() { t.classList.remove('show'); }, 2200);
+    }
+
+    /* ---- Authenticated toggle ---- */
+    if (isAuth) {
+      document.querySelectorAll('.vote-checkbox').forEach(function(cb) {
+        cb.addEventListener('change', function() {
+          var creatorId = this.dataset.creatorId;
+          var checked = this.checked;
+          var countSpan = document.querySelector('.vote-count-value[data-creator-id="' + creatorId + '"]');
+          var row = this.closest('tr');
+
+          fetch('/toggle/' + creatorId + '/', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-CSRFToken': csrfToken
+            },
+            body: JSON.stringify({ creator_id: creatorId })
+          })
+          .then(function(r) { return r.json(); })
+          .then(function(data) {
+            if (data.valid) {
+              if (countSpan) countSpan.textContent = data.new_total;
+              if (data.checked) {
+                if (row) row.classList.add('hl-local');
+              } else {
+                if (row) row.classList.remove('hl-local');
+              }
+              showToast('\u25cf grid synchronized');
+            } else {
+              cb.checked = !checked;
+            }
+          })
+          .catch(function() {
+            cb.checked = !checked;
+          });
+        });
+      });
+    } else {
+      /* ---- Anonymous localStorage ---- */
+      var lsKey = 'clar_my_registry';
+      var localVotes = JSON.parse(localStorage.getItem(lsKey) || '[]');
+
+      document.querySelectorAll('.vote-checkbox').forEach(function(cb) {
+        var creatorId = cb.dataset.creatorId;
+        if (localVotes.indexOf(creatorId) !== -1) {
+          cb.checked = true;
+          var row = cb.closest('tr');
+          if (row) row.classList.add('hl-local');
+        }
+        cb.disabled = false;
+        cb.addEventListener('change', function() {
+          var cid = this.dataset.creatorId;
+          var row = this.closest('tr');
+          localVotes = JSON.parse(localStorage.getItem(lsKey) || '[]');
+          if (this.checked) {
+            if (localVotes.indexOf(cid) === -1) localVotes.push(cid);
+            if (row) row.classList.add('hl-local');
+          } else {
+            localVotes = localVotes.filter(function(v) { return v !== cid; });
+            if (row) row.classList.remove('hl-local');
+          }
+          localStorage.setItem(lsKey, JSON.stringify(localVotes));
+        });
+      });
+    }
+
+    /* ---- Search filter ---- */
+    var searchInput = document.getElementById('searchFilter');
+    if (searchInput) {
+      searchInput.addEventListener('input', function() {
+        var q = this.value.toLowerCase().trim();
+        var rows = document.querySelectorAll('#leaderboard tbody tr');
+        for (var i = 0; i < rows.length; i++) {
+          var row = rows[i];
+          if (!q) {
+            row.classList.remove('sr-hidden');
+            continue;
+          }
+          var nameCell = row.querySelector('td:nth-child(3)');
+          var linksCell = row.querySelector('td:nth-child(4)');
+          var text = (nameCell ? nameCell.textContent.toLowerCase() : '') + ' ' + (linksCell ? linksCell.textContent.toLowerCase() : '');
+          if (text.indexOf(q) !== -1) {
+            row.classList.remove('sr-hidden');
+          } else {
+            row.classList.add('sr-hidden');
+          }
+        }
+      });
+    }
+
+    /* ---- Export config ---- */
+    document.getElementById('exportConfigBtn').addEventListener('click', function(e) {
+      e.preventDefault();
+      var ids = [];
+      if (isAuth) {
+        var rows = document.querySelectorAll('#leaderboard tbody tr.hl-local');
+        for (var i = 0; i < rows.length; i++) {
+          ids.push(rows[i].dataset.creatorId);
+        }
+      } else {
+        ids = JSON.parse(localStorage.getItem('clar_my_registry') || '[]');
+      }
+      var payload = JSON.stringify({ registry: ids, exported_at: new Date().toISOString(), app: 'iyou_clar' }, null, 2);
+      var blob = new Blob([payload], { type: 'application/json' });
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'iyou_clar_registry_backup.json';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(a.href);
+    });
+
+    /* ---- Ingest form ---- */
+    var ingestForm = document.getElementById('ingestForm');
+    var ingestFeedback = document.getElementById('ingestFeedback');
+    if (ingestForm) {
+      ingestForm.addEventListener('submit', function(e) {
+        e.preventDefault();
+        var fd = new FormData(ingestForm);
+        fetch('/ingest/', {
+          method: 'POST',
+          headers: {
+            'X-CSRFToken': csrfToken
+          },
+          body: fd
+        })
+        .then(function(r) { return r.json().then(function(d) { return { status: r.status, data: d }; }); })
+        .then(function(res) {
+          if (res.data.valid) {
+            ingestFeedback.textContent = 'Creator "' + res.data.name + '" submitted (pending review).';
+            ingestFeedback.className = 'ingest-success';
+            ingestFeedback.style.display = 'block';
+            ingestForm.reset();
+            setTimeout(function() { ingestFeedback.style.display = 'none'; }, 4000);
+          } else {
+            var msgs = [];
+            for (var field in res.data.errors) {
+              msgs.push(field + ': ' + res.data.errors[field].join(', '));
+            }
+            ingestFeedback.textContent = msgs.join('; ');
+            ingestFeedback.className = 'ingest-error';
+            ingestFeedback.style.display = 'block';
+          }
+        })
+        .catch(function() {
+          ingestFeedback.textContent = 'Network error. Please try again.';
+          ingestFeedback.className = 'ingest-error';
+          ingestFeedback.style.display = 'block';
+        });
+      });
+    }
+  })();
+</script>
+{% endblock %}
