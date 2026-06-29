@@ -9,6 +9,7 @@ env = environ.Env(
     DJANGO_SECRET_KEY=(str, ""),
     CLAR_DATABASE_URL=(str, f"sqlite:///{BASE_DIR / 'db.sqlite3'}"),
     CLAR_ALLOWED_HOSTS=(str, "localhost,127.0.0.1"),
+    CLAR_BASE_DOMAIN=(str, "clar.iyou.me"),
 )
 
 environ.Env.read_env(BASE_DIR / ".env")
@@ -16,6 +17,7 @@ environ.Env.read_env(BASE_DIR / ".env")
 SECRET_KEY = env("DJANGO_SECRET_KEY")
 DEBUG = env("DJANGO_DEBUG")
 ALLOWED_HOSTS = env("CLAR_ALLOWED_HOSTS").split(",")
+CLAR_BASE_DOMAIN = env("CLAR_BASE_DOMAIN")
 
 INSTALLED_APPS = [
     "django.contrib.admin",
@@ -37,6 +39,7 @@ MIDDLEWARE = [
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
+    "apps.core.middleware.EcosystemLocalityMiddleware",
 ]
 
 ROOT_URLCONF = "config.urls"

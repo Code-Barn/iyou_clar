@@ -4,6 +4,20 @@ from django.contrib.auth import get_user_model
 from django.db import models
 
 
+class SubjectCategory(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    label = models.CharField(max_length=100)
+    slug = models.SlugField(max_length=100, unique=True, db_index=True)
+
+    class Meta:
+        ordering = ["label"]
+        verbose_name = "Subject Category"
+        verbose_name_plural = "Subject Categories"
+
+    def __str__(self):
+        return self.label
+
+
 class Creator(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     name = models.CharField(max_length=255)
@@ -14,6 +28,9 @@ class Creator(models.Model):
     )
     claimed_by_did = models.CharField(
         max_length=255, blank=True, null=True, default=None
+    )
+    categories = models.ManyToManyField(
+        SubjectCategory, blank=True, related_name="creators"
     )
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -68,6 +85,18 @@ class CuratorVote(models.Model):
     creator = models.ForeignKey(
         Creator, on_delete=models.CASCADE, related_name="votes"
     )
+    vote_country = models.CharField(
+        max_length=10, null=True, blank=True, db_index=True
+    )
+    vote_state = models.CharField(
+        max_length=10, null=True, blank=True, db_index=True
+    )
+    vote_locality = models.CharField(
+        max_length=20, null=True, blank=True, db_index=True
+    )
+    priority = models.IntegerField(null=True, blank=True)
+    signature = models.CharField(max_length=128, null=True, blank=True)
+    pubkey = models.CharField(max_length=64, null=True, blank=True, db_index=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

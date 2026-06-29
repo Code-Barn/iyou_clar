@@ -10,4 +10,5 @@ urlpatterns = [
     path("ingest/", views.IngestCreatorView.as_view(), name="ingest_creator"),
     path("creator/<uuid:creator_id>/claim/", views.ClaimView.as_view(), name="claim"),
     path("creator/<uuid:creator_id>/verify/", views.VerifyView.as_view(), name="verify"),
+    path("export/", views.ExportRegistryView.as_view(), name="export_registry"),
 ]

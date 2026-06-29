@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import Creator, CuratorVote, SocialLink, SocialPlatform
+from .models import Creator, CuratorVote, SocialLink, SocialPlatform, SubjectCategory
 
 
 @admin.register(Creator)
@@ -24,5 +24,13 @@ class SocialLinkAdmin(admin.ModelAdmin):
 
 @admin.register(CuratorVote)
 class CuratorVoteAdmin(admin.ModelAdmin):
-    list_display = ("user", "creator", "created_at")
+    list_display = (
+        "user", "creator", "priority", "vote_country",
+        "vote_state", "vote_locality", "created_at",
+    )
     list_filter = ("created_at",)
+
+
+@admin.register(SubjectCategory)
+class SubjectCategoryAdmin(admin.ModelAdmin):
+    list_display = ("label", "slug")

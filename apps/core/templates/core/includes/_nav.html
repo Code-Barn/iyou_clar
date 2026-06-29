@@ -12,7 +12,7 @@
 ">
   <a href="{% url 'core:leaderboard' %}" style="color:#10B981;font-weight:600;text-decoration:none;transition:color 0.15s;" onmouseover="this.style.color='#fff'" onmouseout="this.style.color='#10B981'">Global Leaderboard</a>
   {% if user.is_authenticated %}
-  <a href="#my-registry" id="myRegistryBtn" style="color:#64748B;text-decoration:none;transition:color 0.15s;" onmouseover="this.style.color='#fff'" onmouseout="this.style.color='#64748B'">My Registry</a>
+  <a href="{% url 'core:leaderboard' %}?view=registry" style="color:#64748B;text-decoration:none;transition:color 0.15s;" onmouseover="this.style.color='#fff'" onmouseout="this.style.color='#64748B'">My Registry</a>
   {% endif %}
   <a href="#suggest" id="suggestBtn" style="color:#64748B;text-decoration:none;transition:color 0.15s;" onmouseover="this.style.color='#fff'" onmouseout="this.style.color='#64748B'">+ Suggest Content Creator</a>
   <a href="#" id="exportConfigBtn" style="color:#64748B;text-decoration:none;transition:color 0.15s;cursor:pointer;" onmouseover="this.style.color='#fff'" onmouseout="this.style.color='#64748B'">[ EXPORT_CONFIG ]</a>
@@ -29,3 +29,52 @@
   " onfocus="this.style.borderColor='#10B981'" onblur="this.style.borderColor='#334155'">
   <span id="meshBadge" style="display:none;font-size:11px;background:rgba(16,185,129,0.1);color:#10B981;padding:0.15rem 0.5rem;border-radius:999px;border:1px solid rgba(16,185,129,0.3);">Sovereign Mesh Active</span>
 </nav>
+
+<div style="
+  display:flex;
+  justify-content:center;
+  align-items:center;
+  gap:0.5rem;
+  padding:0.5rem 1rem;
+  border-bottom:1px solid #1E293B;
+  background:#0D111C;
+  font-family:'SF Mono','Fira Code',monospace;
+  font-size:12px;
+  flex-wrap:wrap;
+">
+  {% for cat in subject_categories %}
+    <a href="{% url 'core:leaderboard' %}?subject={{ cat.slug }}"
+       style="
+         display:inline-block;
+         padding:0.2rem 0.6rem;
+         border-radius:4px;
+         font-size:11px;
+         font-family:inherit;
+         text-decoration:none;
+         transition:all 0.15s;
+         {% if active_subject_slug == cat.slug %}
+           background:#10B981;color:#0B0F19;font-weight:600;
+         {% else %}
+           background:#1E293B;color:#94A3B8;border:1px solid #334155;
+         {% endif %}
+       "
+       onmouseover="this.style.background='#10B981';this.style.color='#0B0F19';"
+       onmouseout="this.style.background='{% if active_subject_slug == cat.slug %}#10B981{% else %}#1E293B{% endif %}';this.style.color='{% if active_subject_slug == cat.slug %}#0B0F19{% else %}#94A3B8{% endif %}';"
+    >[ {{ cat.label|lower }} ]</a>
+  {% endfor %}
+</div>
+
+<div style="
+  display:flex;
+  justify-content:center;
+  align-items:center;
+  gap:0.75rem;
+  padding:0.35rem 1rem;
+  border-bottom:1px solid #1E293B;
+  background:#0B0F19;
+  font-family:'SF Mono','Fira Code',monospace;
+  font-size:11px;
+  color:#64748B;
+">
+  <span>SCOPE: [ <span style="color:#10B981;font-weight:600;">{{ active_subject_slug|default:"ALL" }}</span> // <span style="color:#10B981;font-weight:600;">{{ active_footprint }}</span> ]</span>
+</div>

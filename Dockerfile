@@ -25,6 +25,8 @@ RUN OIDC_RP_CLIENT_ID=builder OIDC_RP_CLIENT_SECRET=builder \
     SECRET_KEY=compile-time-placeholder \
     uv run python manage.py collectstatic --noinput
 
+RUN uv sync --frozen --no-dev
+
 # Stage 2: Hardened Runtime Execution Environment
 FROM python:3.13-slim
 
@@ -34,9 +36,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libpq5 \
     && rm -rf /var/lib/apt/lists/*
 
+COPY . .
+
 COPY --from=builder /app/.venv /app/.venv
 COPY --from=builder /app/.uv-python /app/.uv-python
-COPY . .
 
 ENV PATH="/app/.venv/bin:$PATH" \
     DJANGO_SETTINGS_MODULE=config.settings \
