@@ -30,28 +30,27 @@ RUN uv sync --frozen --no-dev
 # Stage 2: Hardened Runtime Execution Environment
 FROM python:3.13-slim
 
+RUN useradd -u 10001 -m appuser
+
 WORKDIR /app
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libpq5 \
     && rm -rf /var/lib/apt/lists/*
 
-COPY . .
+COPY --chown=appuser:appuser . .
 
-COPY --from=builder /app/.venv /app/.venv
-COPY --from=builder /app/.uv-python /app/.uv-python
+COPY --chown=appuser:appuser --from=builder /app/.venv /app/.venv
+COPY --chown=appuser:appuser --from=builder /app/.uv-python /app/.uv-python
 
 ENV PATH="/app/.venv/bin:$PATH" \
     DJANGO_SETTINGS_MODULE=config.settings \
     PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1
 
-COPY --from=builder /app/staticfiles /app/staticfiles
+COPY --chown=appuser:appuser --from=builder /app/staticfiles /app/staticfiles
 
-RUN useradd -u 10001 -m appuser && \
-    chown -R appuser:appuser /app
-
-COPY docker-entrypoint.sh /
+COPY --chown=appuser:appuser docker-entrypoint.sh /
 RUN chmod +x /docker-entrypoint.sh
 
 USER appuser
