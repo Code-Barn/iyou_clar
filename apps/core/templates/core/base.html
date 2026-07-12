@@ -4,6 +4,19 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>{% block title %}CLAR — Curated Ledger of Authority & Ranking{% endblock %}</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            stealth: { DEFAULT: '#0B0F19', deep: '#0D111C' },
+          },
+          fontFamily: { mono: ['"SF Mono"', '"Fira Code"', '"Cascadia Code"', '"JetBrains Mono"', 'ui-monospace', 'monospace'] },
+        },
+      },
+    }
+  </script>
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
     body {
@@ -31,7 +44,7 @@
     .badge-unverified { background: #1E293B; color: #64748B; }
     h1, h2, h3 { font-weight: 600; letter-spacing: -0.02em; }
     @keyframes pulse { 0%,100% { opacity:1; } 50% { opacity:0.4; } }
-    .container { max-width: 1200px; margin: 0 auto; padding: 0 1rem; }
+
     {% block extra_style %}{% endblock %}
   </style>
 </head>
@@ -39,7 +52,7 @@
   {% include "core/includes/_ecosystem_bar.html" %}
   {% include "core/includes/_standard_header.html" %}
   {% include "core/includes/_nav.html" %}
-  <main class="container" style="padding-top:1.5rem;">
+  <main class="max-w-[1200px] mx-auto px-4 pt-6">
     {% block content %}{% endblock %}
   </main>
   {% block extra_script %}{% endblock %}
@@ -51,7 +64,7 @@
       var ctrl = new AbortController();
       setTimeout(function () { ctrl.abort(); }, 300);
       fetch(url, { signal: ctrl.signal, mode: 'no-cors' })
-        .then(function () { badge.style.display = ''; })
+        .then(function () { badge.classList.remove('hidden'); })
         .catch(function () {});
     });
   </script>

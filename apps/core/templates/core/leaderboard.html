@@ -205,7 +205,7 @@
         {% if active_view == "registry" %}personal priority list{% else %}ranked by curator votes{% endif %}</span>
     </div>
     <div class="sort-bar">
-      <span style="color:#64748B;">SORT:</span>
+      <span class="text-slate-500">SORT:</span>
       <a href="?{% if active_subject_slug %}subject={{ active_subject_slug }}&{% endif %}sort=total{% if active_view == "registry" %}&view=registry{% endif %}"
          class="{% if active_sort == "total" %}active{% endif %}">total</a>
       <a href="?{% if active_subject_slug %}subject={{ active_subject_slug }}&{% endif %}sort=top_slots{% if active_view == "registry" %}&view=registry{% endif %}"
@@ -213,9 +213,9 @@
       <a href="?{% if active_subject_slug %}subject={{ active_subject_slug }}&{% endif %}sort=dominance{% if active_view == "registry" %}&view=registry{% endif %}"
          class="{% if active_sort == "dominance" %}active{% endif %}">dominance</a>
       {% if is_authenticated %}
-        <span style="color:#334155;">|</span>
-        <a href="{% url 'core:leaderboard' %}" class="{% if active_view != "registry" %}active{% endif %}" style="font-size:0.7rem;">[global]</a>
-        <a href="{% url 'core:leaderboard' %}?view=registry" class="{% if active_view == "registry" %}active{% endif %}" style="font-size:0.7rem;">[my registry]</a>
+        <span class="text-slate-700">|</span>
+        <a href="{% url 'core:leaderboard' %}" class="{% if active_view != "registry" %}active{% endif %} text-[0.7rem]">[global]</a>
+        <a href="{% url 'core:leaderboard' %}?view=registry" class="{% if active_view == "registry" %}active{% endif %} text-[0.7rem]">[my registry]</a>
       {% endif %}
     </div>
   </div>
@@ -261,14 +261,14 @@
         <td>
           <strong>{{ c.name }}</strong>
           {% if c.bio %}
-            <br><span class="text-muted" style="font-size:0.75rem;">{{ c.bio|truncatewords:20 }}</span>
+            <br><span class="text-muted text-xs">{{ c.bio|truncatewords:20 }}</span>
           {% endif %}
           {% if c.is_verified %}
-            <span class="badge badge-verified" style="margin-left:0.5rem;">verified</span>
+            <span class="badge badge-verified ml-2">verified</span>
           {% endif %}
           {% if c.categories %}
             <br>
-            <span style="font-size:0.65rem;color:#64748B;">
+            <span class="text-[0.65rem] text-slate-500">
               {% for cat in c.categories %}[{{ cat.label }}] {% endfor %}
             </span>
           {% endif %}
@@ -283,7 +283,7 @@
                 {{ link.platform__label }}
               </a>
             {% empty %}
-              <span class="text-muted" style="font-size:0.7rem;">—</span>
+              <span class="text-muted text-[0.7rem]">—</span>
             {% endfor %}
           </div>
         </td>
@@ -293,7 +293,7 @@
       </tr>
       {% empty %}
       <tr>
-        <td colspan="6" class="text-muted" style="text-align:center;padding:3rem 0;">
+        <td colspan="6" class="text-muted text-center py-12">
           No creators registered yet.
         </td>
       </tr>
@@ -302,21 +302,21 @@
   </table>
 
   {% if page_obj.paginator.num_pages > 1 %}
-  <div style="display:flex;justify-content:center;align-items:center;gap:0.75rem;padding:1rem 0;font-family:'SF Mono','Fira Code',monospace;font-size:12px;border-top:1px solid #1E293B;margin-top:1rem;">
+  <div class="flex justify-center items-center gap-3 py-4 font-mono text-xs border-t border-slate-800 mt-4">
     {% if page_obj.has_previous %}
-      <a href="?page=1{% if active_subject_slug %}&subject={{ active_subject_slug }}{% endif %}{% if active_sort != "total" %}&sort={{ active_sort }}{% endif %}{% if active_view == "registry" %}&view=registry{% endif %}" style="color:#64748B;text-decoration:none;" onmouseover="this.style.color='#10B981'" onmouseout="this.style.color='#64748B'">[ FIRST ]</a>
-      <a href="?page={{ page_obj.previous_page_number }}{% if active_subject_slug %}&subject={{ active_subject_slug }}{% endif %}{% if active_sort != "total" %}&sort={{ active_sort }}{% endif %}{% if active_view == "registry" %}&view=registry{% endif %}" style="color:#64748B;text-decoration:none;" onmouseover="this.style.color='#10B981'" onmouseout="this.style.color='#64748B'">[ PREV ]</a>
+      <a href="?page=1{% if active_subject_slug %}&subject={{ active_subject_slug }}{% endif %}{% if active_sort != "total" %}&sort={{ active_sort }}{% endif %}{% if active_view == "registry" %}&view=registry{% endif %}" class="text-slate-500 no-underline hover:text-emerald-500 transition-colors duration-150">[ FIRST ]</a>
+      <a href="?page={{ page_obj.previous_page_number }}{% if active_subject_slug %}&subject={{ active_subject_slug }}{% endif %}{% if active_sort != "total" %}&sort={{ active_sort }}{% endif %}{% if active_view == "registry" %}&view=registry{% endif %}" class="text-slate-500 no-underline hover:text-emerald-500 transition-colors duration-150">[ PREV ]</a>
     {% else %}
-      <span style="color:#334155;">[ FIRST ]</span>
-      <span style="color:#334155;">[ PREV ]</span>
+      <span class="text-slate-700">[ FIRST ]</span>
+      <span class="text-slate-700">[ PREV ]</span>
     {% endif %}
-    <span style="color:#94A3B8;">PAGE {{ page_obj.number }} OF {{ page_obj.paginator.num_pages }}</span>
+    <span class="text-slate-400">PAGE {{ page_obj.number }} OF {{ page_obj.paginator.num_pages }}</span>
     {% if page_obj.has_next %}
-      <a href="?page={{ page_obj.next_page_number }}{% if active_subject_slug %}&subject={{ active_subject_slug }}{% endif %}{% if active_sort != "total" %}&sort={{ active_sort }}{% endif %}{% if active_view == "registry" %}&view=registry{% endif %}" style="color:#64748B;text-decoration:none;" onmouseover="this.style.color='#10B981'" onmouseout="this.style.color='#64748B'">[ NEXT ]</a>
-      <a href="?page={{ page_obj.paginator.num_pages }}{% if active_subject_slug %}&subject={{ active_subject_slug }}{% endif %}{% if active_sort != "total" %}&sort={{ active_sort }}{% endif %}{% if active_view == "registry" %}&view=registry{% endif %}" style="color:#64748B;text-decoration:none;" onmouseover="this.style.color='#10B981'" onmouseout="this.style.color='#64748B'">[ LAST ]</a>
+      <a href="?page={{ page_obj.next_page_number }}{% if active_subject_slug %}&subject={{ active_subject_slug }}{% endif %}{% if active_sort != "total" %}&sort={{ active_sort }}{% endif %}{% if active_view == "registry" %}&view=registry{% endif %}" class="text-slate-500 no-underline hover:text-emerald-500 transition-colors duration-150">[ NEXT ]</a>
+      <a href="?page={{ page_obj.paginator.num_pages }}{% if active_subject_slug %}&subject={{ active_subject_slug }}{% endif %}{% if active_sort != "total" %}&sort={{ active_sort }}{% endif %}{% if active_view == "registry" %}&view=registry{% endif %}" class="text-slate-500 no-underline hover:text-emerald-500 transition-colors duration-150">[ LAST ]</a>
     {% else %}
-      <span style="color:#334155;">[ NEXT ]</span>
-      <span style="color:#334155;">[ LAST ]</span>
+      <span class="text-slate-700">[ NEXT ]</span>
+      <span class="text-slate-700">[ LAST ]</span>
     {% endif %}
   </div>
   {% endif %}
@@ -346,7 +346,7 @@
       </div>
       <button type="submit" class="btn">Submit</button>
     </form>
-    <div id="ingestFeedback" class="ingest-success" style="display:none;"></div>
+    <div id="ingestFeedback" class="ingest-success hidden"></div>
   </div>
 
   <div id="syncToast" class="sync-toast">&#9679; grid synchronized</div>
@@ -594,9 +594,9 @@
           if (res.data.valid) {
             ingestFeedback.textContent = 'Creator "' + res.data.name + '" submitted (pending review).';
             ingestFeedback.className = 'ingest-success';
-            ingestFeedback.style.display = 'block';
+            ingestFeedback.classList.remove('hidden');
             ingestForm.reset();
-            setTimeout(function() { ingestFeedback.style.display = 'none'; }, 4000);
+            setTimeout(function() { ingestFeedback.classList.add('hidden'); }, 4000);
           } else {
             var msgs = [];
             for (var field in res.data.errors) {
@@ -604,13 +604,13 @@
             }
             ingestFeedback.textContent = msgs.join('; ');
             ingestFeedback.className = 'ingest-error';
-            ingestFeedback.style.display = 'block';
+            ingestFeedback.classList.remove('hidden');
           }
         })
         .catch(function() {
           ingestFeedback.textContent = 'Network error. Please try again.';
           ingestFeedback.className = 'ingest-error';
-          ingestFeedback.style.display = 'block';
+          ingestFeedback.classList.remove('hidden');
         });
       });
     }

@@ -1,34 +1,22 @@
-<header style="
-  width:100%;
-  border-bottom:1px solid #E2E8F0;
-  background:#FFFFFF;
-  color:#1E293B;
-  padding:0.75rem 1rem;
-  display:flex;
-  align-items:center;
-  justify-content:space-between;
-  font-family:'SF Mono','Fira Code',monospace;
-  font-size:14px;
-  padding-top:1rem;
-">
-  <div style="display:flex;align-items:center;gap:0.5rem;">
-    <span style="font-weight:700;letter-spacing:-0.02em;color:#10B981;">iyou_</span>
-    <span style="color:#475569;font-weight:600;">clar</span>
-  </div>
+<header class="w-full border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 px-6 py-3 flex items-center justify-between font-mono text-sm shadow-sm pt-5">
+    <div class="flex items-center space-x-2">
+        <span class="font-bold tracking-tight text-emerald-600 dark:text-emerald-400">iyou_</span>
+        <span class="text-slate-500 font-semibold">clar</span>
+    </div>
 
-  <div style="display:flex;align-items:center;gap:1rem;font-size:12px;">
-    {% if request.user.is_authenticated %}
-      <div style="display:flex;align-items:center;gap:0.5rem;background:#F1F5F9;padding:0.25rem 0.75rem;border-radius:4px;border:1px solid #CBD5E1;">
-        <span style="display:inline-block;width:6px;height:6px;border-radius:50%;background:#10B981;animation:pulse 2s infinite;"></span>
-        <span style="color:#334155;font-weight:700;max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="{{ request.user.username }}">{{ request.user.username }}</span>
-      </div>
-      <a href="{% url 'oidc_logout' %}" style="color:#64748B;text-decoration:none;transition:color 0.15s;" onmouseover="this.style.color='#EF4444'" onmouseout="this.style.color='#64748B'">Sign Out</a>
-    {% else %}
-      <div style="display:flex;align-items:center;gap:0.5rem;">
-        <span style="display:inline-block;width:6px;height:6px;border-radius:50%;background:#F59E0B;"></span>
-        <span style="color:#64748B;font-style:italic;">Sovereign Key Required</span>
-      </div>
-      <a href="{% url 'oidc_authentication_init' %}" style="background:#10B981;color:#FFFFFF;font-weight:700;padding:0.25rem 0.75rem;border-radius:4px;text-decoration:none;transition:background 0.15s;font-size:12px;" onmouseover="this.style.background='#059669'" onmouseout="this.style.background='#10B981'">Sign In</a>
-    {% endif %}
-  </div>
+    <div class="flex items-center space-x-4 text-xs">
+        {% if request.user.is_authenticated %}
+            <div class="flex items-center space-x-2 bg-slate-100 dark:bg-slate-800 px-3 py-1 rounded border border-slate-200 dark:border-slate-700">
+                <span class="inline-block w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
+                <span class="text-slate-600 dark:text-slate-300 max-w-[240px] truncate" title="{{ request.user.username }}">{{ request.user.username }}</span>
+            </div>
+            <a href="{% url 'oidc_logout' %}" class="text-slate-400 hover:text-rose-500 transition-colors duration-150">Sign Out</a>
+        {% else %}
+            <div class="flex items-center space-x-2">
+                <span class="inline-block w-1.5 h-1.5 rounded-full bg-amber-500"></span>
+                <span class="text-slate-400 italic">Sovereign Key Required</span>
+            </div>
+            <a href="{% url 'oidc_authentication_init' %}" class="bg-emerald-600 hover:bg-emerald-500 text-white font-bold px-3 py-1 rounded transition-colors duration-150 shadow-sm">Sign In</a>
+        {% endif %}
+    </div>
 </header>

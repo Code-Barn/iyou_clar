@@ -1,48 +1,25 @@
-<style>
-#sovereign-ecosystem-topbar {
-  position: fixed;
-  top: 0;
-  left: 0;
-  width: 100%;
-  z-index: 9999;
-  background: #080B14;
-  border-bottom: 1px solid rgba(16,185,129,0.3);
-  color: #64748B;
-  padding: 0.35rem 1rem;
-  font-size: 11px;
-  font-family: "SF Mono", "Fira Code", "Cascadia Code", "JetBrains Mono", ui-monospace, monospace;
-  display: flex;
-  align-items: center;
-  gap: 1.5rem;
-  box-shadow: 0 4px 20px rgba(0,0,0,0.5);
-  transform: translateY(calc(-100% + 4px));
-  transition: transform 0.3s ease-in-out;
-}
-#sovereign-ecosystem-topbar:hover {
-  transform: translateY(0);
-}
-</style>
-<div id="sovereign-ecosystem-topbar">
-  <span style="color:#10B981;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;font-size:10px;">SOVEREIGN MESH:</span>
-  <div style="display:flex;align-items:center;gap:0.75rem;">
-    <a href="https://iyou.me" style="color:#64748B;text-decoration:none;transition:color 0.15s;" onmouseover="this.style.color='#fff'" onmouseout="this.style.color='#64748B'">idp</a>
-    <span style="color:#1E293B;">/</span>
-    <a href="https://wun.iyou.me" style="color:#64748B;text-decoration:none;transition:color 0.15s;" onmouseover="this.style.color='#fff'" onmouseout="this.style.color='#64748B'">wun</a>
-    <span style="color:#1E293B;">/</span>
-    <a href="https://poly.iyou.me" style="color:#64748B;text-decoration:none;transition:color 0.15s;" onmouseover="this.style.color='#fff'" onmouseout="this.style.color='#64748B'">poly</a>
-    <span style="color:#1E293B;">/</span>
-    <a href="https://name.iyou.me" style="color:#64748B;text-decoration:none;transition:color 0.15s;" onmouseover="this.style.color='#fff'" onmouseout="this.style.color='#64748B'">name</a>
-    <span style="color:#1E293B;">/</span>
-    <a href="https://hive.iyou.me" style="color:#64748B;text-decoration:none;transition:color 0.15s;" onmouseover="this.style.color='#fff'" onmouseout="this.style.color='#64748B'">hive</a>
-    <span style="color:#1E293B;">/</span>
-    <a href="https://ride.iyou.me" style="color:#64748B;text-decoration:none;transition:color 0.15s;" onmouseover="this.style.color='#fff'" onmouseout="this.style.color='#64748B'">ride</a>
-    <span style="color:#1E293B;">/</span>
-    <a href="https://dctech.iyou.me" style="color:#64748B;text-decoration:none;transition:color 0.15s;" onmouseover="this.style.color='#fff'" onmouseout="this.style.color='#64748B'">dctech</a>
-    <span style="color:#1E293B;">/</span>
-    <a href="https://safe.iyou.me" style="color:#64748B;text-decoration:none;transition:color 0.15s;" onmouseover="this.style.color='#fff'" onmouseout="this.style.color='#64748B'">safe</a>
-    <span style="color:#1E293B;">/</span>
-    <a href="https://talk.iyou.me" style="color:#64748B;text-decoration:none;transition:color 0.15s;" onmouseover="this.style.color='#fff'" onmouseout="this.style.color='#64748B'">talk</a>
-    <span style="color:#1E293B;">/</span>
-    <a href="/" style="color:#10B981;font-weight:700;text-decoration:none;">clar</a>
-  </div>
+<div id="sovereign-ecosystem-topbar"
+     class="fixed top-0 left-0 w-full z-[9999] transform -translate-y-[calc(100%-4px)] hover:translate-y-0 transition-all duration-300 ease-in-out bg-slate-950 border-b border-emerald-600/50 text-slate-400 px-4 py-1.5 shadow-2xl flex items-center space-x-6 text-[11px] font-mono">
+    <span class="text-emerald-400 font-bold tracking-wider uppercase">🌌 SOVEREIGN MESH:</span>
+    <div class="flex items-center space-x-4">
+        <a href="https://iyou.me" class="hover:text-white transition-colors duration-150">idp</a>
+        <span class="text-slate-800">/</span>
+        <a href="https://wun.iyou.me" class="hover:text-white transition-colors duration-150">wun</a>
+        <span class="text-slate-800">/</span>
+        <a href="https://poly.iyou.me" class="hover:text-white transition-colors duration-150">poly</a>
+        <span class="text-slate-800">/</span>
+        <a href="https://name.iyou.me" class="hover:text-white transition-colors duration-150">name</a>
+        <span class="text-slate-800">/</span>
+        <a href="https://hive.iyou.me" class="hover:text-white transition-colors duration-150">hive</a>
+        <span class="text-slate-800">/</span>
+        <a href="https://ride.iyou.me" class="hover:text-white transition-colors duration-150">ride</a>
+        <span class="text-slate-800">/</span>
+        <a href="https://dctech.iyou.me" class="hover:text-white transition-colors duration-150">dctech</a>
+        <span class="text-slate-800">/</span>
+        <a href="https://safe.iyou.me" class="hover:text-white transition-colors duration-150">safe</a>
+        <span class="text-slate-800">/</span>
+        <a href="https://talk.iyou.me" class="hover:text-white transition-colors duration-150">talk</a>
+        <span class="text-slate-800">/</span>
+        <a href="https://clar.iyou.me" class="text-white font-bold tracking-normal">clar</a>
+    </div>
 </div>

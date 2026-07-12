@@ -1,80 +1,22 @@
-<nav style="
-  display:flex;
-  justify-content:center;
-  align-items:center;
-  gap:0.75rem;
-  padding:0.75rem 1rem;
-  border-bottom:1px solid #1E293B;
-  background:#0B0F19;
-  font-family:'SF Mono','Fira Code',monospace;
-  font-size:13px;
-  flex-wrap:wrap;
-">
-  <a href="{% url 'core:leaderboard' %}" style="color:#10B981;font-weight:600;text-decoration:none;transition:color 0.15s;" onmouseover="this.style.color='#fff'" onmouseout="this.style.color='#10B981'">Global Leaderboard</a>
+<nav class="flex justify-center items-center gap-3 px-4 py-3 border-b border-slate-800 bg-stealth font-mono text-[13px] flex-wrap">
+  <a href="{% url 'core:leaderboard' %}" class="text-emerald-500 font-semibold no-underline transition-colors duration-150 hover:text-white">Global Leaderboard</a>
   {% if user.is_authenticated %}
-  <a href="{% url 'core:leaderboard' %}?view=registry" style="color:#64748B;text-decoration:none;transition:color 0.15s;" onmouseover="this.style.color='#fff'" onmouseout="this.style.color='#64748B'">My Registry</a>
+  <a href="{% url 'core:leaderboard' %}?view=registry" class="text-slate-500 no-underline transition-colors duration-150 hover:text-white">My Registry</a>
   {% endif %}
-  <a href="#suggest" id="suggestBtn" style="color:#64748B;text-decoration:none;transition:color 0.15s;" onmouseover="this.style.color='#fff'" onmouseout="this.style.color='#64748B'">+ Suggest Content Creator</a>
-  <a href="#" id="exportConfigBtn" style="color:#64748B;text-decoration:none;transition:color 0.15s;cursor:pointer;" onmouseover="this.style.color='#fff'" onmouseout="this.style.color='#64748B'">[ EXPORT_CONFIG ]</a>
-  <input type="text" id="searchFilter" placeholder="[ SEARCH_REGISTRY_REGIONS:_* ]" style="
-    background:#1E293B;
-    border:1px solid #334155;
-    border-radius:4px;
-    color:#E2E8F0;
-    padding:0.3rem 0.6rem;
-    font-size:11px;
-    font-family:inherit;
-    width:240px;
-    outline:none;
-  " onfocus="this.style.borderColor='#10B981'" onblur="this.style.borderColor='#334155'">
-  <span id="meshBadge" style="display:none;font-size:11px;background:rgba(16,185,129,0.1);color:#10B981;padding:0.15rem 0.5rem;border-radius:999px;border:1px solid rgba(16,185,129,0.3);">Sovereign Mesh Active</span>
+  <a href="#suggest" id="suggestBtn" class="text-slate-500 no-underline transition-colors duration-150 hover:text-white">+ Suggest Content Creator</a>
+  <a href="#" id="exportConfigBtn" class="text-slate-500 no-underline transition-colors duration-150 hover:text-white cursor-pointer">[ EXPORT_CONFIG ]</a>
+  <input type="text" id="searchFilter" placeholder="[ SEARCH_REGISTRY_REGIONS:_* ]" class="bg-slate-800 border border-slate-700 rounded text-slate-200 py-1 px-2.5 text-[11px] font-mono w-60 outline-none focus:border-emerald-500 transition-colors duration-150">
+  <span id="meshBadge" class="hidden text-[11px] bg-emerald-500/10 text-emerald-500 py-0.5 px-2 rounded-full border border-emerald-500/30">Sovereign Mesh Active</span>
 </nav>
 
-<div style="
-  display:flex;
-  justify-content:center;
-  align-items:center;
-  gap:0.5rem;
-  padding:0.5rem 1rem;
-  border-bottom:1px solid #1E293B;
-  background:#0D111C;
-  font-family:'SF Mono','Fira Code',monospace;
-  font-size:12px;
-  flex-wrap:wrap;
-">
+<div class="flex justify-center items-center gap-2 px-4 py-2 border-b border-slate-800 bg-stealth-deep font-mono text-xs flex-wrap">
   {% for cat in subject_categories %}
     <a href="{% url 'core:leaderboard' %}?subject={{ cat.slug }}"
-       style="
-         display:inline-block;
-         padding:0.2rem 0.6rem;
-         border-radius:4px;
-         font-size:11px;
-         font-family:inherit;
-         text-decoration:none;
-         transition:all 0.15s;
-         {% if active_subject_slug == cat.slug %}
-           background:#10B981;color:#0B0F19;font-weight:600;
-         {% else %}
-           background:#1E293B;color:#94A3B8;border:1px solid #334155;
-         {% endif %}
-       "
-       onmouseover="this.style.background='#10B981';this.style.color='#0B0F19';"
-       onmouseout="this.style.background='{% if active_subject_slug == cat.slug %}#10B981{% else %}#1E293B{% endif %}';this.style.color='{% if active_subject_slug == cat.slug %}#0B0F19{% else %}#94A3B8{% endif %}';"
+       class="inline-block px-2.5 py-0.5 rounded text-[11px] font-mono no-underline transition-all duration-150 {% if active_subject_slug == cat.slug %}bg-emerald-500 text-stealth font-semibold{% else %}bg-slate-800 text-slate-400 border border-slate-700 hover:bg-emerald-500 hover:text-stealth{% endif %}"
     >[ {{ cat.label|lower }} ]</a>
   {% endfor %}
 </div>
 
-<div style="
-  display:flex;
-  justify-content:center;
-  align-items:center;
-  gap:0.75rem;
-  padding:0.35rem 1rem;
-  border-bottom:1px solid #1E293B;
-  background:#0B0F19;
-  font-family:'SF Mono','Fira Code',monospace;
-  font-size:11px;
-  color:#64748B;
-">
-  <span>SCOPE: [ <span style="color:#10B981;font-weight:600;">{{ active_subject_slug|default:"ALL" }}</span> // <span style="color:#10B981;font-weight:600;">{{ active_footprint }}</span> ]</span>
+<div class="flex justify-center items-center gap-3 px-4 py-1.5 border-b border-slate-800 bg-stealth font-mono text-[11px] text-slate-500">
+  <span>SCOPE: [ <span class="text-emerald-500 font-semibold">{{ active_subject_slug|default:"ALL" }}</span> // <span class="text-emerald-500 font-semibold">{{ active_footprint }}</span> ]</span>
 </div>
