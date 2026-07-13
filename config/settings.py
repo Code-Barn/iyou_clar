@@ -10,6 +10,12 @@ env = environ.Env(
     CLAR_DATABASE_URL=(str, f"sqlite:///{BASE_DIR / 'db.sqlite3'}"),
     CLAR_ALLOWED_HOSTS=(str, "localhost,127.0.0.1"),
     CLAR_BASE_DOMAIN=(str, "clar.iyou.me"),
+    OIDC_RP_CLIENT_ID=(str, "iyou-clar-dev"),
+    OIDC_RP_CLIENT_SECRET=(str, ""),
+    OIDC_OP_AUTHORIZATION_ENDPOINT=(str, "http://localhost:8001/openid/authorize"),
+    OIDC_OP_TOKEN_ENDPOINT=(str, "http://localhost:8001/openid/token"),
+    OIDC_OP_USER_ENDPOINT=(str, "http://localhost:8001/openid/userinfo"),
+    OIDC_OP_JWKS_ENDPOINT=(str, "http://localhost:8001/openid/jwks"),
 )
 
 environ.Env.read_env(BASE_DIR / ".env")
@@ -96,7 +102,7 @@ SESSION_COOKIE_NAME = "clar_sessionid"
 CSRF_COOKIE_NAME = "clar_csrftoken"
 
 AUTHENTICATION_BACKENDS = [
-    "apps.core.auth.MyOIDCAuthenticationBackend",
+    "apps.core.auth_pkce.PKCEAuthenticationBackend",
     "django.contrib.auth.backends.ModelBackend",
 ]
 
@@ -105,11 +111,18 @@ OIDC_RP_CLIENT_SECRET = env("OIDC_RP_CLIENT_SECRET")
 OIDC_OP_AUTHORIZATION_ENDPOINT = env("OIDC_OP_AUTHORIZATION_ENDPOINT")
 OIDC_OP_TOKEN_ENDPOINT = env("OIDC_OP_TOKEN_ENDPOINT")
 OIDC_OP_USER_ENDPOINT = env("OIDC_OP_USER_ENDPOINT")
-OIDC_OP_JWKS_ENDPOINT = env("OIDC_OP_JWKS_ENDPOINT", default="")
+OIDC_OP_JWKS_ENDPOINT = env("OIDC_OP_JWKS_ENDPOINT")
 OIDC_RP_SIGN_ALGO = "RS256"
 OIDC_RP_SCOPES = "openid email profile"
 OIDC_STORE_ACCESS_TOKEN = True
 OIDC_STORE_ID_TOKEN = True
+
+# PKCE — public-client posture, no static secret required
+OIDC_USE_PKCE = True
+OIDC_PKCE_CODE_CHALLENGE_METHOD = "S256"
+OIDC_PKCE_CODE_VERIFIER_SIZE = 64
+OIDC_AUTHENTICATE_CLASS = "apps.core.auth_pkce.PKCEOIDCAuthenticationRequestView"
+OIDC_CALLBACK_CLASS = "apps.core.auth_pkce.PKCEOIDCAuthenticationCallbackView"
 
 LOGIN_URL = "oidc_authentication_init"
 LOGIN_REDIRECT_URL = "/"
