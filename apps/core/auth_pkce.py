@@ -1,24 +1,31 @@
 """
 PKCE-first OIDC authentication layer for CLAR.
 
-Wraps mozilla_django_oidc's native PKCE support (v5.0.2+) into
-session-managed structures with zero-secret fallback posture for
-public-client deployments.
+Conforms to the 5 Uncompromising Rules of Ingress Federation
+(OMNI_SOCIAL_AUTH_STANDARDIZATION.md):
+
+  Rule 1 — Reverse-proxy header awareness (settings)
+  Rule 2 — Public client, no OIDC_RP_CLIENT_SECRET
+  Rule 3 — Instance state relay via get_backend_kwargs()
+  Rule 4 — Sovereign profile anchoring (username = sub DID)
+  Rule 5 — Explicit OIDC logout route
 """
 
+import hashlib
 import logging
+import secrets
+from base64 import urlsafe_b64encode
+from urllib.parse import urlencode
 
-from django.contrib import auth
+import requests
+from django.conf import settings
+from django.contrib.auth.backends import BaseBackend
 from django.http import HttpResponseRedirect
-from django.shortcuts import resolve_url
 from django.urls import reverse
 from django.utils.crypto import get_random_string
-
-from mozilla_django_oidc.auth import OIDCAuthenticationBackend
 from mozilla_django_oidc.utils import (
     absolutify,
     add_state_and_verifier_and_nonce_to_session,
-    generate_code_challenge,
     import_from_settings,
 )
 from mozilla_django_oidc.views import (
@@ -26,93 +33,124 @@ from mozilla_django_oidc.views import (
     OIDCAuthenticationRequestView,
 )
 
-LOGGER = logging.getLogger(__name__)
+logger = logging.getLogger(__name__)
+
+SESSION_KEY_CODE_VERIFIER = "pkce_code_verifier"
+SESSION_KEY_OIDC_LOGIN_NEXT = "oidc_login_next"
 
 
 # ---------------------------------------------------------------------------
-# Request View — forces S256 code-challenge generation into the session
+# Cryptographic helpers
+# ---------------------------------------------------------------------------
+
+def _generate_code_verifier(length=64):
+    if not (43 <= length <= 128):
+        raise ValueError(f"code_verifier length must be between 43 and 128, got {length}")
+    return secrets.token_urlsafe(length)
+
+
+def _compute_code_challenge(verifier):
+    hash_bytes = hashlib.sha256(verifier.encode("utf-8")).digest()
+    challenge = urlsafe_b64encode(hash_bytes).decode("utf-8")
+    return challenge.rstrip("=")
+
+
+# ---------------------------------------------------------------------------
+# Sovereign Admin Posture Hook (AUTH_FLOW_SPECIFICATION.md s6.2)
+# ---------------------------------------------------------------------------
+
+def evaluate_sovereign_admin_posture(user):
+    target_admin_did = getattr(settings, "ADMIN_DID", None)
+    if not target_admin_did or not user or user.is_anonymous:
+        return user
+
+    if user.username == target_admin_did:
+        dirty = False
+        if not user.is_staff:
+            user.is_staff = True
+            dirty = True
+        if not user.is_superuser:
+            user.is_superuser = True
+            dirty = True
+        if user.has_usable_password():
+            user.set_unusable_password()
+            dirty = True
+        if dirty:
+            user.save(update_fields=["is_staff", "is_superuser", "password"])
+
+    return user
+
+
+# ---------------------------------------------------------------------------
+# Authorization Request - RP -> iyou_idp (Rule 3: session contract)
 # ---------------------------------------------------------------------------
 
 class PKCEOIDCAuthenticationRequestView(OIDCAuthenticationRequestView):
-    """Session-verifier injection endpoint.
+    """Generate PKCE pair, redirect to iyou_idp.
 
-    Guarantees every authorization request carries an S256 code_challenge
-    regardless of the global ``OIDC_USE_PKCE`` flag, and stashes the
-    corresponding code_verifier in the session for later retrieval by the
-    callback view.
+    Stores code_verifier in request.session['pkce_code_verifier'] for
+    retrieval by the callback view's get_backend_kwargs() hook.
     """
 
+    http_method_names = ["get"]
+
     def get(self, request):
-        state = get_random_string(
-            self.get_settings("OIDC_STATE_SIZE", 32)
-        )
-        redirect_field_name = self.get_settings(
-            "OIDC_REDIRECT_FIELD_NAME", "next"
-        )
-        reverse_url = self.get_settings(
-            "OIDC_AUTHENTICATION_CALLBACK_URL",
-            "oidc_authentication_callback",
-        )
-
-        params = {
-            "response_type": "code",
-            "scope": self.get_settings("OIDC_RP_SCOPES", "openid email"),
-            "client_id": self.OIDC_RP_CLIENT_ID,
-            "redirect_uri": self.get_settings(
-                "OIDC_RP_CALLBACK_URL",
-                absolutify(request, reverse(reverse_url)),
-            ),
-            "state": state,
-        }
-
-        params.update(self.get_extra_params(request))
-
-        if self.get_settings("OIDC_USE_NONCE", True):
-            nonce = get_random_string(
-                self.get_settings("OIDC_NONCE_SIZE", 32)
+        try:
+            state = get_random_string(
+                self.get_settings("OIDC_STATE_SIZE", 32)
             )
-            params.update({"nonce": nonce})
-
-        # --- PKCE: always inject S256 challenge ---
-        code_verifier_length = self.get_settings(
-            "OIDC_PKCE_CODE_VERIFIER_SIZE", 64
-        )
-        if not (43 <= code_verifier_length <= 128):
-            raise ValueError(
-                "code_verifier_length must be between 43 and 128"
+            redirect_field_name = self.get_settings(
+                "OIDC_REDIRECT_FIELD_NAME", "next"
+            )
+            reverse_url = self.get_settings(
+                "OIDC_AUTHENTICATION_CALLBACK_URL",
+                "oidc_authentication_callback",
             )
 
-        code_verifier = get_random_string(code_verifier_length)
-        code_challenge_method = self.get_settings(
-            "OIDC_PKCE_CODE_CHALLENGE_METHOD", "S256"
-        )
-        code_challenge = generate_code_challenge(
-            code_verifier, code_challenge_method
-        )
+            code_verifier = _generate_code_verifier(
+                self.get_settings("OIDC_PKCE_CODE_VERIFIER_SIZE", 64)
+            )
+            code_challenge = _compute_code_challenge(code_verifier)
 
-        params.update(
-            {
+            request.session[SESSION_KEY_CODE_VERIFIER] = code_verifier
+
+            params = {
+                "response_type": "code",
+                "scope": self.get_settings("OIDC_RP_SCOPES", "openid profile email"),
+                "client_id": self.OIDC_RP_CLIENT_ID,
+                "redirect_uri": absolutify(request, reverse(reverse_url)),
+                "state": state,
                 "code_challenge": code_challenge,
-                "code_challenge_method": code_challenge_method,
+                "code_challenge_method": "S256",
             }
-        )
 
-        add_state_and_verifier_and_nonce_to_session(
-            request, state, params, code_verifier
-        )
+            params.update(self.get_extra_params(request))
 
-        request.session["oidc_login_next"] = self._get_next_url(
-            request, redirect_field_name
-        )
+            if self.get_settings("OIDC_USE_NONCE", True):
+                nonce = get_random_string(
+                    self.get_settings("OIDC_NONCE_SIZE", 32)
+                )
+                params["nonce"] = nonce
 
-        from urllib.parse import urlencode
+            add_state_and_verifier_and_nonce_to_session(
+                request, state, params, code_verifier=None
+            )
 
-        query = urlencode(params)
-        redirect_url = f"{self.OIDC_OP_AUTH_ENDPOINT}?{query}"
-        return HttpResponseRedirect(redirect_url)
+            request.session[SESSION_KEY_OIDC_LOGIN_NEXT] = self._get_next_url(
+                request, redirect_field_name
+            )
+            request.session.save()
 
-    # Re-export the helper so the parent class machinery still works if
-    # any internal reference resolves through ``self``.
+            query = urlencode(params)
+            redirect_url = f"{self.OIDC_OP_AUTH_ENDPOINT}?{query}"
+            return HttpResponseRedirect(redirect_url)
+
+        except Exception:
+            logger.exception("PKCE auth request failed")
+            return HttpResponseRedirect(
+                self.get_settings("LOGIN_REDIRECT_URL_FAILURE", "/")
+            )
+
     get_extra_params = OIDCAuthenticationRequestView.get_extra_params
 
     @staticmethod
@@ -137,111 +175,191 @@ class PKCEOIDCAuthenticationRequestView(OIDCAuthenticationRequestView):
 
 
 # ---------------------------------------------------------------------------
-# Callback View — back-channel verifier payload mapping
+# Authorization Callback - iyou_idp -> RP
+# Rule 3: Override get_backend_kwargs(), NOT get()
 # ---------------------------------------------------------------------------
 
 class PKCEOIDCAuthenticationCallbackView(OIDCAuthenticationCallbackView):
-    """Callback endpoint that ensures the PKCE code_verifier is always
-    extracted from the session and forwarded to the authentication backend.
+    """Pop PKCE verifier from session and forward to backend via kwargs.
 
-    The parent class already handles this when ``OIDC_USE_PKCE`` is set, but
-    this subclass adds a safety net: if the session entry exists but the
-    parent's conditional path was skipped, we still inject the verifier.
+    The parent class's get() method calls get_backend_kwargs() internally
+    and passes the returned dict as keyword arguments to auth.authenticate().
     """
 
-    def get(self, request):
-        if "code" in request.GET and "state" in request.GET:
-            if "oidc_states" not in request.session:
-                return self.login_failure()
+    def get_backend_kwargs(self, request):
+        kwargs = super().get_backend_kwargs(request)
 
-            state = request.GET.get("state")
-            if state not in request.session["oidc_states"]:
-                return self.login_failure()
+        code_verifier = request.session.pop(SESSION_KEY_CODE_VERIFIER, None)
 
-            # Extract verifier and nonce regardless of global flag — the
-            # request view always stored them.
-            state_entry = request.session["oidc_states"][state]
-            code_verifier = state_entry.get("code_verifier")
-            nonce = state_entry["nonce"]
-
-            # Clean up to prevent replay
-            del request.session["oidc_states"][state]
-            request.session.save()
-
-            # Reset session to avoid cross-tab overwrites
-            request.session = request.session.__class__(
-                request.session.session_key
+        if code_verifier is None:
+            logger.warning(
+                "No pkce_code_verifier in session - possible replay, "
+                "cookie rotation failure, or direct callback access"
             )
 
-            self.user = auth.authenticate(
-                request=request,
-                nonce=nonce,
-                code_verifier=code_verifier,
-            )
-
-            if self.user and self.user.is_active:
-                return self.login_success()
-
-        return self.login_failure()
+        kwargs.update({"code_verifier": code_verifier})
+        return kwargs
 
 
 # ---------------------------------------------------------------------------
-# Backend — zero-secret fallback posture
+# Authentication Backend - Rule 2 + Rule 4 + s6.2
+# Inherits auth.Backend, NOT OIDCAuthenticationBackend
 # ---------------------------------------------------------------------------
 
-class PKCEAuthenticationBackend(OIDCAuthenticationBackend):
+class PKCEAuthenticationBackend(BaseBackend):
     """Public-client OIDC backend for PKCE-only flows.
 
-    Drops the hard requirement for ``OIDC_RP_CLIENT_SECRET``.  When the
-    secret is absent or empty the token exchange relies entirely on the
-    PKCE code_verifier for caller proof, which is the correct posture for
-    browser-based public clients.
-
-    User provisioning follows the standard ``sub``-basedusername model
-    derived from OIDC userinfo claims.
+    Inherits from django.contrib.auth.Backend to avoid
+    OIDCAuthenticationBackend's __init__ which enforces
+    OIDC_RP_CLIENT_SECRET presence (Rule 2).
     """
 
-    def __init__(self, *args, **kwargs):
-        # Patch the secret to an empty string before the parent __init__
-        # runs its validation.  PKCE public clients do not carry a secret.
-        from django.conf import settings
+    def authenticate(self, request, code_verifier=None, nonce=None, **kwargs):
+        if not request:
+            return None
 
-        if not getattr(settings, "OIDC_RP_CLIENT_SECRET", ""):
-            settings.OIDC_RP_CLIENT_SECRET = ""
+        code = request.GET.get("code")
+        state = request.GET.get("state")
 
-        super().__init__(*args, **kwargs)
+        if not (code and state):
+            return None
 
-    def get_token(self, payload):
-        """Override to strip client_secret from the token exchange payload
-        when operating in zero-secret mode.  The PKCE code_verifier is the
-        only proof required."""
-        from django.conf import settings
+        token_payload = {
+            "client_id": self._get_setting("OIDC_RP_CLIENT_ID"),
+            "grant_type": "authorization_code",
+            "code": code,
+            "redirect_uri": absolutify(
+                request,
+                reverse(
+                    self._get_setting(
+                        "OIDC_AUTHENTICATION_CALLBACK_URL",
+                        "oidc_authentication_callback",
+                    )
+                ),
+            ),
+        }
 
-        zero_secret = not getattr(settings, "OIDC_RP_CLIENT_SECRET", "")
+        client_secret = self._get_setting("OIDC_RP_CLIENT_SECRET", "")
+        if client_secret:
+            token_payload["client_secret"] = client_secret
 
-        if zero_secret:
-            payload.pop("client_secret", None)
+        if code_verifier is not None:
+            token_payload["code_verifier"] = code_verifier
 
-        return super().get_token(payload)
+        try:
+            token_info = self._do_token_request(token_payload)
+        except requests.ConnectionError:
+            logger.error("Connection refused by token endpoint")
+            return None
+        except requests.Timeout:
+            logger.error("Token endpoint timed out")
+            return None
+        except requests.RequestException as exc:
+            logger.error("Token exchange failed: %s", exc)
+            return None
 
-    def get_username(self, claims):
-        """Derive username from the OIDC ``sub`` claim."""
-        return claims.get("sub", "")
+        if "error" in token_info:
+            logger.warning(
+                "Token error [%s]: %s",
+                token_info.get("error"),
+                token_info.get("error_description", "(no description)"),
+            )
+            return None
 
-    def create_user(self, claims):
-        """Provision a new user straight from OIDC userinfo claims."""
-        user = super().create_user(claims)
-        user.set_unusable_password()
-        user.first_name = claims.get("given_name", "")
-        user.last_name = claims.get("family_name", "")
-        user.email = claims.get("email", "")
-        user.save(update_fields=["first_name", "last_name", "email"])
+        try:
+            user_info = self._do_userinfo_request(token_info)
+        except requests.ConnectionError:
+            logger.error("Connection refused by userinfo endpoint")
+            return None
+        except requests.Timeout:
+            logger.error("UserInfo endpoint timed out")
+            return None
+        except requests.RequestException as exc:
+            logger.error("UserInfo request failed: %s", exc)
+            return None
+
+        return self._get_or_create_user(user_info)
+
+    def get_user(self, user_id):
+        from django.contrib.auth import get_user_model
+
+        User = get_user_model()
+        try:
+            return User.objects.get(pk=user_id)
+        except User.DoesNotExist:
+            return None
+
+    # ------------------------------------------------------------------
+    # Back-channel HTTP helpers
+    # ------------------------------------------------------------------
+
+    def _do_token_request(self, payload):
+        auth_header = None
+        if self._get_setting("OIDC_TOKEN_USE_BASIC_AUTH", False):
+            auth_header = requests.auth.HTTPBasicAuth(
+                payload.pop("client_id", ""),
+                payload.pop("client_secret", ""),
+            )
+
+        response = requests.post(
+            self._get_setting("OIDC_OP_TOKEN_ENDPOINT"),
+            data=payload,
+            auth=auth_header,
+            verify=self._get_setting("OIDC_VERIFY_SSL", True),
+            timeout=self._get_setting("OIDC_TIMEOUT", 10),
+        )
+        response.raise_for_status()
+        return response.json()
+
+    def _do_userinfo_request(self, token_info):
+        access_token = token_info.get("access_token")
+        if not access_token:
+            raise ValueError("Token response missing access_token")
+
+        response = requests.get(
+            self._get_setting("OIDC_OP_USER_ENDPOINT"),
+            headers={"Authorization": f"Bearer {access_token}"},
+            verify=self._get_setting("OIDC_VERIFY_SSL", True),
+            timeout=self._get_setting("OIDC_TIMEOUT", 10),
+        )
+        response.raise_for_status()
+        return response.json()
+
+    # ------------------------------------------------------------------
+    # User provisioning - Rule 4: username = sub DID, no email lookup
+    # ------------------------------------------------------------------
+
+    def _get_or_create_user(self, user_info):
+        from django.contrib.auth import get_user_model
+
+        User = get_user_model()
+
+        sub = user_info.get("sub")
+        if not sub:
+            logger.warning("OIDC userinfo missing 'sub' claim")
+            return None
+
+        try:
+            user, created = User.objects.get_or_create(
+                username=sub,
+                defaults={
+                    "email": user_info.get("email", ""),
+                    "first_name": user_info.get("given_name", ""),
+                    "last_name": user_info.get("family_name", ""),
+                },
+            )
+        except Exception:
+            logger.exception("User provisioning failed for %s", sub)
+            return None
+
+        evaluate_sovereign_admin_posture(user)
+
         return user
 
-    def update_user(self, user, claims):
-        """Sync userinfo claims on every login."""
-        user.first_name = claims.get("given_name", "")
-        user.last_name = claims.get("family_name", "")
-        user.email = claims.get("email", "")
-        user.save(update_fields=["first_name", "last_name", "email"])
-        return user
+    # ------------------------------------------------------------------
+    # Settings helper
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _get_setting(key, default=None):
+        return getattr(settings, key, default)

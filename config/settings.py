@@ -10,8 +10,7 @@ env = environ.Env(
     CLAR_DATABASE_URL=(str, f"sqlite:///{BASE_DIR / 'db.sqlite3'}"),
     CLAR_ALLOWED_HOSTS=(str, "localhost,127.0.0.1"),
     CLAR_BASE_DOMAIN=(str, "clar.iyou.me"),
-    OIDC_RP_CLIENT_ID=(str, "iyou-clar-dev"),
-    OIDC_RP_CLIENT_SECRET=(str, ""),
+    OIDC_RP_CLIENT_ID=(str, "iyou-clar-satellite-client"),
     OIDC_OP_AUTHORIZATION_ENDPOINT=(str, "http://localhost:8001/openid/authorize"),
     OIDC_OP_TOKEN_ENDPOINT=(str, "http://localhost:8001/openid/token"),
     OIDC_OP_USER_ENDPOINT=(str, "http://localhost:8001/openid/userinfo"),
@@ -49,6 +48,7 @@ MIDDLEWARE = [
 ]
 
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+USE_X_FORWARDED_HOST = True
 
 ROOT_URLCONF = "config.urls"
 
@@ -101,7 +101,9 @@ STORAGES = {
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 SESSION_COOKIE_NAME = "clar_sessionid"
+SESSION_COOKIE_SECURE = True
 CSRF_COOKIE_NAME = "clar_csrftoken"
+CSRF_COOKIE_SECURE = True
 
 AUTHENTICATION_BACKENDS = [
     "apps.core.auth_pkce.PKCEAuthenticationBackend",
@@ -109,16 +111,17 @@ AUTHENTICATION_BACKENDS = [
 ]
 
 OIDC_RP_CLIENT_ID = env("OIDC_RP_CLIENT_ID")
-OIDC_RP_CLIENT_SECRET = env("OIDC_RP_CLIENT_SECRET")
 OIDC_OP_AUTHORIZATION_ENDPOINT = env("OIDC_OP_AUTHORIZATION_ENDPOINT")
 OIDC_OP_TOKEN_ENDPOINT = env("OIDC_OP_TOKEN_ENDPOINT")
 OIDC_OP_USER_ENDPOINT = env("OIDC_OP_USER_ENDPOINT")
 OIDC_OP_JWKS_ENDPOINT = env("OIDC_OP_JWKS_ENDPOINT")
-OIDC_RP_CALLBACK_URL = env("OIDC_RP_CALLBACK_URL")
+OIDC_RP_CALLBACK_URL = env.str("OIDC_RP_CALLBACK_URL", default="")
 OIDC_RP_SIGN_ALGO = "RS256"
-OIDC_RP_SCOPES = "openid email profile"
+OIDC_RP_SCOPES = "openid profile email"
 OIDC_STORE_ACCESS_TOKEN = True
 OIDC_STORE_ID_TOKEN = True
+
+ADMIN_DID = env.str("ADMIN_DID", default="")
 
 # PKCE — public-client posture, no static secret required
 OIDC_USE_PKCE = True

@@ -4,7 +4,7 @@ from django.contrib.auth import get_user_model
 from django.test import RequestFactory, TestCase, override_settings
 from django.urls import reverse
 
-from .auth import MyOIDCAuthenticationBackend
+from .auth_pkce import PKCEAuthenticationBackend, evaluate_sovereign_admin_posture
 from .crypto import sign_attestation_payload, verify_attestation_signature
 from .forms import CreatorSuggestionForm, normalize_url
 from .middleware import EcosystemLocalityMiddleware
@@ -81,40 +81,76 @@ class AuthenticatedToggleTest(TestCase):
 
 class OIDCAuthBackendTest(TestCase):
     def setUp(self):
-        self.backend = MyOIDCAuthenticationBackend()
+        self.backend = PKCEAuthenticationBackend()
 
-    def test_get_username_uses_sub_claim(self):
-        claims = {"sub": "did:key:z6Mkabc123"}
-        username = self.backend.get_username(claims)
-        self.assertEqual(username, "did:key:z6Mkabc123")
+    def test_get_or_create_user_uses_sub_as_username(self):
+        user_info = {"sub": "did:key:z6Mkabc123", "email": "alice@example.com"}
+        user = self.backend._get_or_create_user(user_info)
+        self.assertIsNotNone(user)
+        self.assertEqual(user.username, "did:key:z6Mkabc123")
 
-    def test_create_user_sets_unusable_password(self):
-        claims = {
+    def test_get_or_create_user_sets_profile_fields(self):
+        user_info = {
             "sub": "did:key:z6Mkcreate",
             "given_name": "Alice",
             "family_name": "Smith",
             "email": "alice@example.com",
         }
-        user = self.backend.create_user(claims)
+        user = self.backend._get_or_create_user(user_info)
+        self.assertIsNotNone(user)
         self.assertEqual(user.username, "did:key:z6Mkcreate")
         self.assertEqual(user.first_name, "Alice")
         self.assertEqual(user.last_name, "Smith")
         self.assertEqual(user.email, "alice@example.com")
+
+    def test_get_or_create_user_returns_none_without_sub(self):
+        user_info = {"email": "no-sub@example.com"}
+        user = self.backend._get_or_create_user(user_info)
+        self.assertIsNone(user)
+
+    def test_get_or_create_user_returns_existing_user(self):
+        user_info = {"sub": "did:key:z6Mkexisting", "email": "existing@example.com"}
+        user1 = self.backend._get_or_create_user(user_info)
+        user2 = self.backend._get_or_create_user(user_info)
+        self.assertEqual(user1.pk, user2.pk)
+
+
+class SovereignAdminPostureTest(TestCase):
+    @override_settings(ADMIN_DID="did:key:admin-user")
+    def test_admin_elevation_grants_staff_and_superuser(self):
+        user = UserModel.objects.create_user("did:key:admin-user")
+        self.assertFalse(user.is_staff)
+        self.assertFalse(user.is_superuser)
+        evaluate_sovereign_admin_posture(user)
+        user.refresh_from_db()
+        self.assertTrue(user.is_staff)
+        self.assertTrue(user.is_superuser)
         self.assertFalse(user.has_usable_password())
 
-    def test_update_user_updates_fields(self):
-        user = UserModel.objects.create_user("did:key:z6Mkupd")
-        claims = {
-            "sub": "did:key:z6Mkupd",
-            "given_name": "Bob",
-            "family_name": "Jones",
-            "email": "bob@example.com",
-        }
-        self.backend.update_user(claims, user)
+    @override_settings(ADMIN_DID="did:key:admin-user")
+    def test_non_admin_user_not_elevated(self):
+        user = UserModel.objects.create_user("did:key:normal-user")
+        evaluate_sovereign_admin_posture(user)
         user.refresh_from_db()
-        self.assertEqual(user.first_name, "Bob")
-        self.assertEqual(user.last_name, "Jones")
-        self.assertEqual(user.email, "bob@example.com")
+        self.assertFalse(user.is_staff)
+        self.assertFalse(user.is_superuser)
+
+    @override_settings(ADMIN_DID="")
+    def test_empty_admin_did_does_not_elevate(self):
+        user = UserModel.objects.create_user("did:key:any-user")
+        evaluate_sovereign_admin_posture(user)
+        user.refresh_from_db()
+        self.assertFalse(user.is_staff)
+        self.assertFalse(user.is_superuser)
+
+    @override_settings(ADMIN_DID="did:key:admin-user")
+    def test_admin_elevation_is_idempotent(self):
+        user = UserModel.objects.create_user("did:key:admin-user")
+        evaluate_sovereign_admin_posture(user)
+        evaluate_sovereign_admin_posture(user)
+        user.refresh_from_db()
+        self.assertTrue(user.is_staff)
+        self.assertTrue(user.is_superuser)
 
 
 class URLNormalizationTest(TestCase):
