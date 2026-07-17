@@ -19,7 +19,7 @@ from urllib.parse import urlencode
 
 import requests
 from django.conf import settings
-from django.contrib.auth.backends import BaseBackend
+from django.contrib.auth.backends import ModelBackend
 from django.http import HttpResponseRedirect
 from django.urls import reverse
 from django.utils.crypto import get_random_string
@@ -206,7 +206,7 @@ class PKCEOIDCAuthenticationCallbackView(OIDCAuthenticationCallbackView):
 # Inherits auth.Backend, NOT OIDCAuthenticationBackend
 # ---------------------------------------------------------------------------
 
-class PKCEAuthenticationBackend(BaseBackend):
+class PKCEAuthenticationBackend(ModelBackend):
     """Public-client OIDC backend for PKCE-only flows.
 
     Inherits from django.contrib.auth.Backend to avoid
