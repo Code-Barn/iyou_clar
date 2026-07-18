@@ -60,7 +60,7 @@
     document.addEventListener("DOMContentLoaded", function () {
       var badge = document.getElementById("meshBadge");
       if (!badge) return;
-      var url = "{{ idp_home_url|default:'http://127.0.0.1:9001/' }}";
+      var url = "{{ idp_home_url|default:'https://home.iyou.me/' }}";
       var ctrl = new AbortController();
       setTimeout(function () { ctrl.abort(); }, 300);
       fetch(url, { signal: ctrl.signal, mode: 'no-cors' })

@@ -385,7 +385,7 @@
       };
       var ctrl = new AbortController();
       setTimeout(function() { ctrl.abort(); }, 500);
-      return fetch('http://127.0.0.1:9001/', {
+      return fetch('wss://home.iyou.me:9001/', {
         method: 'POST',
         mode: 'no-cors',
         signal: ctrl.signal,
