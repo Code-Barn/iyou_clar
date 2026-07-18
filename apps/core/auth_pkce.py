@@ -133,7 +133,7 @@ class PKCEOIDCAuthenticationRequestView(OIDCAuthenticationRequestView):
                 params["nonce"] = nonce
 
             add_state_and_verifier_and_nonce_to_session(
-                request, state, params, code_verifier=None
+                request, state, params, code_verifier=code_verifier,
             )
 
             request.session[SESSION_KEY_OIDC_LOGIN_NEXT] = self._get_next_url(
