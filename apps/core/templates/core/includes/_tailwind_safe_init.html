@@ -1,0 +1,21 @@
+<!-- Tailwind Safe Initialization - Prevents "Can't find variable: tailwind" errors -->
+<script>
+// Prevent script execution crashes if runtime tailwind variables are unresolved
+if (typeof tailwind !== 'undefined') {
+    tailwind.config = { 
+        theme: { 
+            extend: { 
+                colors: { 
+                    // App accent color for dynamic theming
+                    'accent': 'var(--color-accent)'
+                } 
+            } 
+        } 
+    };
+}
+</script>
+<style>
+    :root {
+        --color-accent: #059669;
+    }
+</style>
