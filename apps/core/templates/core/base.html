@@ -4,19 +4,24 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>{% block title %}CLAR — Curated Ledger of Authority & Ranking{% endblock %}</title>
-  <script src="https://cdn.tailwindcss.com"></script>
   <script>
-    tailwind.config = {
-      theme: {
-        extend: {
-          colors: {
-            stealth: { DEFAULT: '#0B0F19', deep: '#0D111C' },
+    // Prevent script execution crashes if runtime tailwind variables are unresolved
+    if (typeof tailwind !== 'undefined') {
+      tailwind.config = {
+        theme: {
+          extend: {
+            colors: {
+              stealth: { DEFAULT: '#0B0F19', deep: '#0D111C' },
+            },
+            fontFamily: { mono: ['"SF Mono"', '"Fira Code"', '"Cascadia Code"', '"JetBrains Mono"', 'ui-monospace', 'monospace'] },
           },
-          fontFamily: { mono: ['"SF Mono"', '"Fira Code"', '"Cascadia Code"', '"JetBrains Mono"', 'ui-monospace', 'monospace'] },
         },
-      },
+      }
     }
   </script>
+  <!-- REPLACE WITH STATIC TAILWIND CSS - Rule 7 compliance -->
+  <!-- <script src="https://cdn.tailwindcss.com"></script> -->
+  <link rel="stylesheet" href="{% static 'css/output.css' %}">
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
     body {
@@ -52,6 +57,7 @@
   {% include "core/includes/_ecosystem_bar.html" %}
   {% include "core/includes/_standard_header.html" %}
   {% include "core/includes/_nav.html" %}
+  {% include "core/includes/_tailwind_safe_init.html" %}
   <main class="max-w-[1200px] mx-auto px-4 pt-6">
     {% block content %}{% endblock %}
   </main>
