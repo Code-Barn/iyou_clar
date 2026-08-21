@@ -18,6 +18,27 @@ class SubjectCategory(models.Model):
         return self.label
 
 
+class SubjectTag(models.Model):
+    TIER_CHOICES = [
+        ("PILLAR", "Pillar / Main Category"),
+        ("SUBGENRE", "Sub-Genre / Focus Area"),
+        ("NICHE", "Niche / Micro-Topic"),
+    ]
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    label = models.CharField(max_length=100)
+    slug = models.SlugField(max_length=100, unique=True)
+    tier = models.CharField(max_length=20, choices=TIER_CHOICES, default="PILLAR")
+    parent = models.ForeignKey(
+        "self", on_delete=models.CASCADE, null=True, blank=True, related_name="children"
+    )
+
+    class Meta:
+        ordering = ["tier", "label"]
+
+    def __str__(self):
+        return f"{self.label} ({self.get_tier_display()})"
+
+
 class Creator(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     name = models.CharField(max_length=255)
@@ -29,8 +50,18 @@ class Creator(models.Model):
     claimed_by_did = models.CharField(
         max_length=255, blank=True, null=True, default=None
     )
+    avatar_url = models.URLField(max_length=1024, blank=True, default="")
+    avatar_blossom_hash = models.CharField(
+        max_length=64,
+        blank=True,
+        default="",
+        help_text="SHA-256 hash of media on Blossom (BUD-01) servers",
+    )
     categories = models.ManyToManyField(
         SubjectCategory, blank=True, related_name="creators"
+    )
+    tags = models.ManyToManyField(
+        SubjectTag, blank=True, related_name="creators"
     )
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -42,13 +73,32 @@ class Creator(models.Model):
     def __str__(self):
         return self.name
 
+    def get_consensus_tags(self, threshold=3):
+        """Returns SubjectTags that are either directly linked to the creator
+        (self-attested or verified) or have >= threshold distinct community attestations.
+        """
+        from django.db.models import Count, Q
+
+        attested_tag_ids = (
+            self.tag_attestations.values("tag_id")
+            .annotate(tally=Count("user_id", distinct=True))
+            .filter(tally__gte=threshold)
+            .values_list("tag_id", flat=True)
+        )
+        return SubjectTag.objects.filter(
+            Q(creators=self) | Q(id__in=attested_tag_ids)
+        ).distinct()
+
 
 class SocialPlatform(models.Model):
-    label = models.CharField(max_length=64, unique=True)
-    slug = models.SlugField(max_length=64, unique=True)
+    label = models.CharField(max_length=100, unique=True)
+    slug = models.SlugField(max_length=100, unique=True)
+    icon_slug = models.CharField(max_length=50, default="web", help_text="SVG icon identifier")
+    base_url_pattern = models.CharField(max_length=255, blank=True, default="")
+    order_rank = models.PositiveIntegerField(default=100)
 
     class Meta:
-        ordering = ["label"]
+        ordering = ["order_rank", "label"]
 
     def __str__(self):
         return self.label
@@ -62,6 +112,9 @@ class SocialLink(models.Model):
         SocialPlatform, on_delete=models.PROTECT, related_name="links"
     )
     url = models.URLField(max_length=2048, db_index=True)
+    handle_display = models.CharField(max_length=255, blank=True, default="")
+    is_primary = models.BooleanField(default=False)
+    is_verified = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -108,3 +161,30 @@ class CuratorVote(models.Model):
 
     def __str__(self):
         return f"{self.user} → {self.creator}"
+
+
+class CreatorTagAttestation(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    creator = models.ForeignKey(
+        Creator, on_delete=models.CASCADE, related_name="tag_attestations"
+    )
+    tag = models.ForeignKey(
+        SubjectTag, on_delete=models.CASCADE, related_name="creator_attestations"
+    )
+    user = models.ForeignKey(
+        UserModel, on_delete=models.CASCADE, related_name="clar_tag_attestations"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["creator", "tag", "user"],
+                name="uq_creator_tag_attestation_per_user",
+            )
+        ]
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.user} attested {self.tag.label} on {self.creator.name}"
+

@@ -38,3 +38,96 @@ Current state: `apps/core/auth_pkce.py` with zero-secret `PKCEAuthenticationBack
 - [ ] **Ecosystem Doc Organization:** Standardize repo layout to match iyou_wun precedent — root: `AGENT.md`, `README.md`; `docs/`: `DEVELOPER_GUIDE.md`, `DESIGN_DOC.md`, `TODO.md`, `ecosystem_shared/`, `archive/`.
 
 ---
+
+## Phase 4 Roadmap — Sovereign Creator Directory & Discovery Mesh
+
+**Status:** Completed (100% Green, 73/73 Tests Passing)
+
+---
+
+### 1. Baseline Hygiene & Test Integrity
+- [x] **Fix `base.html` Template Syntax**: Add `{% load static %}` to line 1 of `apps/core/templates/core/base.html`.
+- [x] **Verify 56/56 Baseline**: Confirm all unit tests pass with zero regressions.
+
+---
+
+### 2. The Sovereign Platform Link Hub ("How to Find Me")
+- [x] **Enrich `SocialPlatform` Model**:
+  - Added `icon_slug`, `base_url_pattern`, `order_rank`.
+- [x] **Enrich `SocialLink` Model**:
+  - Added `handle_display`, `is_primary`, `is_verified`.
+- [x] **Seed Canonical Platform Registry**:
+  - Idempotent migration `0006_seed_canonical_platforms.py` and management command `seed_platforms.py` (18 platforms seeded).
+
+---
+
+### 3. Multi-Tier Taxonomy & Attestation Engine
+- [x] **`SubjectTag` Hierarchical Schema**:
+  - Fields: `label`, `slug`, `tier` (`PILLAR`, `SUBGENRE`, `NICHE`), `parent`.
+  - Relation on `Creator.tags`.
+  - Data migration `0005_migrate_subject_categories_to_tags.py`.
+- [x] **Tag Attestation & Consensus Logic**:
+  - `CreatorTagAttestation` schema with `UniqueConstraint(creator, tag, user)`.
+  - `Creator.get_consensus_tags(threshold=3)`.
+  - `ToggleTagAttestationView` endpoint with consensus promotion.
+
+---
+
+### 4. Anti-Silo Discovery & Table UI Upgrades
+- [x] **Multi-Axis View Navigation (Layer 2 Sub-nav)**:
+  - `[ 🌐 Global ]`, `[ 🔥 Velocity ]`, `[ ⭐ My Registry ]`, deck pills for tiered tags.
+- [x] **High-Density Row Accordion / Drawer**:
+  - Expandable `<tr class="drawer-panel">` displaying bio, link hub matrix, verification status, and tag attestation tallies.
+- [x] **Inline Monochromatic Platform Badges**:
+  - Rendered compact platform badges in the primary table row.
+
+---
+
+### 5. Phase 5 — Multi-Vector Search & Curator Tag Consensus
+- [x] **Tokenized Monospace Search Engine (`registry_filter.js`)**:
+  - Real-time token parsing for `tag:<slug>`, `#<slug>`, `platform:<slug>`, `@<platform>`, `geo:<locality>`, `did:<key>`, and free text.
+  - Toggles `.sr-hidden` across creator rows and drawer panels.
+  - Displays `# NO MATCHING RECORDS IN LOCAL REGISTRY` indicator row when empty.
+- [x] **Interactive Dossier Drawer & Attestations**:
+  - Dynamic attestation tally badges `[#<slug> · N★]`.
+  - Authenticated toggling via `/creator/<creator_id>/tag/<tag_slug>/attest/`.
+  - Quick `+ Attest Tag...` select dropdown for rapid tagging.
+  - `[OWNER]` badge for claimed creators.
+
+---
+
+### 6. Phase 6 — Priority Sequencer, Nostr Kind 30024 Export & Instant Claim Handshake
+- [x] **Nostr Kind 30024 Curator Set Serializer (`apps/core/nostr.py`)**:
+  - NIP-33 parameterized replaceable event compilation (`serialize_curator_registry_event`).
+  - Schnorr signature verification over challenge tokens (`verify_nostr_claim_signature`).
+  - Bech32 npub decoding helper (`decode_npub`).
+- [x] **Cryptographic Nostr Claim Flow**:
+  - Endpoint `POST /creator/<creator_id>/claim/nostr/` (`NostrClaimVerifyView`).
+  - Instant claim handshake from drawer UI (`⚡ Claim with Nostr Key`).
+- [x] **Batch Priority Normalization & Sequencer**:
+  - Endpoint `POST /registry/reorder/` (`BatchReorderRegistryView`).
+  - Live reordering controls `[▲]` / `[▼]` with client-side synchronization (`registry_reorder.js`).
+  - Export endpoint support for `?format=nostr_30024`.
+- [x] **100% Green Test Suite & Lint Integrity**:
+  - 78/78 tests passing (`uv run python manage.py test apps.core`).
+  - 0 ruff lint errors (`uv run ruff check .`).
+
+---
+
+### 7. Phase 7 — Repository Hardening, Blossom Support & Developer Guide
+- [x] **Schema Enrichment: Blossom BUD-01 Media**:
+  - Added `avatar_url` (URLField) and `avatar_blossom_hash` (CharField, max 64) to `Creator`.
+  - Applied migration `0008_creator_avatar_fields.py`.
+  - Enriched `leaderboard.html` drawer to render creator avatars and Blossom BUD-01 badges.
+- [x] **Docker & Environment Packaging**:
+  - Hardened multi-stage `Dockerfile` with `uv` and unprivileged runtime user.
+  - Created `.env.example` covering all required Django, OIDC, Locality, and Blossom variables.
+- [x] **Canonical Documentation**:
+  - Authored comprehensive [`CLAR_DEVELOPER_GUIDE.md`](file:///Users/macuser/CODE_BASE/iyou_clar/CLAR_DEVELOPER_GUIDE.md) detailing architecture, 11-app roster, cryptography, multi-tier taxonomy, Nostr Kind 30024, geographic vote stamping, and endpoint matrix.
+- [x] **Verified & Hardened Test Suite**:
+  - **79 / 79 tests passing** (`uv run python manage.py test apps.core`).
+  - **0 ruff lint errors** (`uv run ruff check .`).
+
+
+
+

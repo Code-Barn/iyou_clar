@@ -1,3 +1,4 @@
+import json
 import unittest.mock
 
 from django.contrib.auth import get_user_model
@@ -6,14 +7,22 @@ from django.urls import reverse
 
 from .auth_pkce import PKCEAuthenticationBackend, evaluate_sovereign_admin_posture
 from .crypto import sign_attestation_payload, verify_attestation_signature
-from .forms import CreatorSuggestionForm, normalize_url
+from .forms import CreatorSuggestionForm, extract_handle_display, normalize_url
 from .middleware import EcosystemLocalityMiddleware
 from .models import (
     Creator,
+    CreatorTagAttestation,
     CuratorVote,
     SocialLink,
     SocialPlatform,
     SubjectCategory,
+    SubjectTag,
+)
+from .nostr import (
+    decode_npub,
+    serialize_curator_registry_event,
+    sign_nostr_claim,
+    verify_nostr_claim_signature,
 )
 from .scraper import verify_token_in_profile
 from .views import _build_annotated_queryset
@@ -169,8 +178,8 @@ class URLNormalizationTest(TestCase):
 
 class DeduplicationFormTest(TestCase):
     def setUp(self):
-        self.platform_youtube = SocialPlatform.objects.create(
-            label="YouTube", slug="youtube"
+        self.platform_youtube, _ = SocialPlatform.objects.get_or_create(
+            slug="youtube", defaults={"label": "YouTube"}
         )
         self.creator = Creator.objects.create(name="Existing Creator")
         SocialLink.objects.create(
@@ -207,7 +216,9 @@ class ClaimVerifyFlowTest(TestCase):
     def setUp(self):
         self.user = UserModel.objects.create_user("did:key:claim-test")
         self.creator = Creator.objects.create(name="Claimable Creator")
-        self.platform = SocialPlatform.objects.create(label="X", slug="x")
+        self.platform, _ = SocialPlatform.objects.get_or_create(
+            slug="x_twitter", defaults={"label": "X / Twitter"}
+        )
         self.client.force_login(self.user)
 
     def test_unclaimed_creator_returns_token(self):
@@ -285,7 +296,9 @@ class ClaimVerifyFlowTest(TestCase):
 
 class IngestViewTest(TestCase):
     def setUp(self):
-        self.platform = SocialPlatform.objects.create(label="Rumble", slug="rumble")
+        self.platform, _ = SocialPlatform.objects.get_or_create(
+            slug="rumble", defaults={"label": "Rumble"}
+        )
 
     def test_ingest_creates_creator(self):
         self.assertEqual(Creator.objects.count(), 0)
@@ -361,7 +374,9 @@ class VerifyProductionModeTest(TestCase):
     def setUp(self):
         self.user = UserModel.objects.create_user("did:key:prod-verify")
         self.creator = Creator.objects.create(name="Prod Creator")
-        self.platform = SocialPlatform.objects.create(label="X", slug="x")
+        self.platform, _ = SocialPlatform.objects.get_or_create(
+            slug="x_twitter", defaults={"label": "X / Twitter"}
+        )
         self.client.force_login(self.user)
         SocialLink.objects.create(
             creator=self.creator,
@@ -776,3 +791,403 @@ class CryptographicAttestationLedgerTest(TestCase):
         self.assertEqual(vote.priority, 4)
         self.assertEqual(vote.signature, "")
         self.assertEqual(vote.pubkey, "")
+
+
+class HandleExtractionTest(TestCase):
+    def test_youtube_handle_extraction(self):
+        platform = SocialPlatform(slug="youtube", label="YouTube")
+        self.assertEqual(
+            extract_handle_display(platform, "https://youtube.com/@techlead"),
+            "@techlead",
+        )
+        self.assertEqual(
+            extract_handle_display(platform, "https://www.youtube.com/c/Veritasium/videos"),
+            "@Veritasium",
+        )
+
+    def test_x_twitter_handle_extraction(self):
+        platform = SocialPlatform(slug="x_twitter", label="X")
+        self.assertEqual(
+            extract_handle_display(platform, "https://x.com/jack"),
+            "@jack",
+        )
+        self.assertEqual(
+            extract_handle_display(platform, "https://twitter.com/@elonmusk"),
+            "@elonmusk",
+        )
+
+    def test_substack_handle_extraction(self):
+        platform = SocialPlatform(slug="substack", label="Substack")
+        self.assertEqual(
+            extract_handle_display(platform, "https://astralcodexten.substack.com"),
+            "@astralcodexten",
+        )
+
+    def test_nostr_handle_extraction(self):
+        platform = SocialPlatform(slug="nostr", label="Nostr")
+        self.assertEqual(
+            extract_handle_display(platform, "nostr:npub1234567890abcdef"),
+            "npub1234567890abcdef",
+        )
+
+    def test_github_handle_extraction(self):
+        platform = SocialPlatform(slug="github", label="GitHub")
+        self.assertEqual(
+            extract_handle_display(platform, "https://github.com/torvalds"),
+            "@torvalds",
+        )
+
+
+class HierarchicalTaxonomyTest(TestCase):
+    def test_subject_tag_hierarchy(self):
+        pillar = SubjectTag.objects.create(
+            label="Music", slug="music", tier="PILLAR"
+        )
+        subgenre = SubjectTag.objects.create(
+            label="Electronic", slug="electronic", tier="SUBGENRE", parent=pillar
+        )
+        niche = SubjectTag.objects.create(
+            label="Synthwave", slug="synthwave", tier="NICHE", parent=subgenre
+        )
+        self.assertEqual(subgenre.parent, pillar)
+        self.assertEqual(niche.parent, subgenre)
+        self.assertIn("Pillar", str(pillar))
+
+    def test_tag_filtering_in_queryset(self):
+        tag_tech = SubjectTag.objects.create(label="Tech", slug="tech", tier="PILLAR")
+        tag_art = SubjectTag.objects.create(label="Art", slug="art", tier="PILLAR")
+        c1 = Creator.objects.create(name="Tech Guru")
+        c2 = Creator.objects.create(name="Digital Artist")
+        c1.tags.add(tag_tech)
+        c2.tags.add(tag_art)
+
+        qs = _build_annotated_queryset(
+            locality={"country": None, "state": None, "locality": None},
+            tag_slug="tech",
+        )
+        results = list(qs)
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0].pk, c1.pk)
+
+    def test_pillar_filtering_in_queryset(self):
+        pillar = SubjectTag.objects.create(label="Gaming", slug="gaming", tier="PILLAR")
+        sub = SubjectTag.objects.create(
+            label="Retro Gaming", slug="retro-gaming", tier="SUBGENRE", parent=pillar
+        )
+        c1 = Creator.objects.create(name="Gamer One")
+        c2 = Creator.objects.create(name="Retro Lover")
+        c1.tags.add(pillar)
+        c2.tags.add(sub)
+
+        qs = _build_annotated_queryset(
+            locality={"country": None, "state": None, "locality": None},
+            pillar_slug="gaming",
+        )
+        results = list(qs)
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0].pk, c1.pk)
+
+
+class PlatformSeedCommandTest(TestCase):
+    def test_seed_platforms_command(self):
+        from django.core.management import call_command
+        call_command("seed_platforms")
+        self.assertTrue(SocialPlatform.objects.filter(slug="youtube").exists())
+        self.assertTrue(SocialPlatform.objects.filter(slug="nostr").exists())
+        self.assertTrue(SocialPlatform.objects.filter(slug="spotify").exists())
+        self.assertTrue(SocialPlatform.objects.filter(slug="x_twitter").exists())
+        self.assertTrue(SocialPlatform.objects.filter(slug="web").exists())
+
+
+class LeaderboardDrawerContextTest(TestCase):
+    def test_leaderboard_context_contains_tags_and_rich_links(self):
+        platform, _ = SocialPlatform.objects.get_or_create(
+            slug="youtube", defaults={"label": "YouTube", "icon_slug": "youtube"}
+        )
+        tag = SubjectTag.objects.create(label="Science", slug="science", tier="PILLAR")
+        creator = Creator.objects.create(name="Science Host", bio="Explaining the universe.")
+        creator.tags.add(tag)
+        SocialLink.objects.create(
+            creator=creator,
+            platform=platform,
+            url="https://youtube.com/@sciencehost",
+            handle_display="@sciencehost",
+            is_primary=True,
+            is_verified=True,
+        )
+
+        resp = self.client.get(reverse("core:leaderboard"))
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "Science Host")
+        self.assertContains(resp, "CREATOR DOSSIER // Science Host")
+        self.assertContains(resp, "@sciencehost")
+        self.assertContains(resp, "Science")
+
+    def test_velocity_sort_orders_by_vote_count(self):
+        c1 = Creator.objects.create(name="Slow Creator")
+        c2 = Creator.objects.create(name="Viral Creator")
+        u1 = UserModel.objects.create_user("did:key:u1")
+        u2 = UserModel.objects.create_user("did:key:u2")
+        CuratorVote.objects.create(user=u1, creator=c2)
+        CuratorVote.objects.create(user=u2, creator=c2)
+        CuratorVote.objects.create(user=u1, creator=c1)
+
+        qs = _build_annotated_queryset(
+            locality={"country": None, "state": None, "locality": None},
+            sort="velocity",
+        )
+        results = list(qs)
+        self.assertEqual(results[0].pk, c2.pk)
+        self.assertEqual(results[1].pk, c1.pk)
+
+    def test_export_includes_tags(self):
+        user = UserModel.objects.create_user("did:key:export-tag-user")
+        self.client.force_login(user)
+        tag = SubjectTag.objects.create(label="Physics", slug="physics", tier="PILLAR")
+        creator = Creator.objects.create(name="Physicist")
+        creator.tags.add(tag)
+        CuratorVote.objects.create(user=user, creator=creator, priority=1)
+
+        resp = self.client.get(reverse("core:export_registry"))
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertEqual(len(data["registry"]), 1)
+        self.assertEqual(data["registry"][0]["tags"][0]["slug"], "physics")
+
+
+class TagAttestationConsensusTest(TestCase):
+    def setUp(self):
+        self.creator = Creator.objects.create(name="Cybersecurity Analyst")
+        self.tag, _ = SubjectTag.objects.get_or_create(
+            slug="cybersecurity", defaults={"label": "Cybersecurity", "tier": "PILLAR"}
+        )
+        self.user1 = UserModel.objects.create_user("did:key:attest-user-1")
+        self.user2 = UserModel.objects.create_user("did:key:attest-user-2")
+        self.user3 = UserModel.objects.create_user("did:key:attest-user-3")
+
+    def test_unauthenticated_tag_attestation_blocked(self):
+        resp = self.client.post(
+            reverse("core:toggle_tag_attestation", args=[self.creator.pk, self.tag.slug])
+        )
+        self.assertNotEqual(resp.status_code, 200)
+
+    def test_tag_attestation_toggle_create_and_delete(self):
+        self.client.force_login(self.user1)
+        resp1 = self.client.post(
+            reverse("core:toggle_tag_attestation", args=[self.creator.pk, self.tag.slug])
+        )
+        self.assertEqual(resp1.status_code, 200)
+        data1 = resp1.json()
+        self.assertTrue(data1["valid"])
+        self.assertEqual(data1["status"], "added")
+        self.assertEqual(data1["attestation_count"], 1)
+        self.assertTrue(
+            CreatorTagAttestation.objects.filter(
+                creator=self.creator, tag=self.tag, user=self.user1
+            ).exists()
+        )
+
+        # Toggle off
+        resp2 = self.client.post(
+            reverse("core:toggle_tag_attestation", args=[self.creator.pk, self.tag.slug])
+        )
+        self.assertEqual(resp2.status_code, 200)
+        data2 = resp2.json()
+        self.assertTrue(data2["valid"])
+        self.assertEqual(data2["status"], "removed")
+        self.assertEqual(data2["attestation_count"], 0)
+        self.assertFalse(
+            CreatorTagAttestation.objects.filter(
+                creator=self.creator, tag=self.tag, user=self.user1
+            ).exists()
+        )
+
+    def test_tag_attestation_consensus_promotion(self):
+        self.assertFalse(self.creator.tags.filter(pk=self.tag.pk).exists())
+
+        # Attest user 1
+        self.client.force_login(self.user1)
+        self.client.post(
+            reverse("core:toggle_tag_attestation", args=[self.creator.pk, self.tag.slug])
+        )
+
+        # Attest user 2
+        self.client.force_login(self.user2)
+        self.client.post(
+            reverse("core:toggle_tag_attestation", args=[self.creator.pk, self.tag.slug])
+        )
+        self.assertFalse(self.creator.tags.filter(pk=self.tag.pk).exists())
+
+        # Attest user 3 -> threshold 3 reached
+        self.client.force_login(self.user3)
+        resp3 = self.client.post(
+            reverse("core:toggle_tag_attestation", args=[self.creator.pk, self.tag.slug])
+        )
+        self.assertEqual(resp3.status_code, 200)
+        data3 = resp3.json()
+        self.assertEqual(data3["attestation_count"], 3)
+        self.assertTrue(data3["is_verified"])
+        self.assertTrue(self.creator.tags.filter(pk=self.tag.pk).exists())
+
+    def test_get_consensus_tags(self):
+        self.assertEqual(self.creator.get_consensus_tags(threshold=3).count(), 0)
+
+        # 3 attestations
+        CreatorTagAttestation.objects.create(creator=self.creator, tag=self.tag, user=self.user1)
+        CreatorTagAttestation.objects.create(creator=self.creator, tag=self.tag, user=self.user2)
+        CreatorTagAttestation.objects.create(creator=self.creator, tag=self.tag, user=self.user3)
+
+        consensus_tags = self.creator.get_consensus_tags(threshold=3)
+        self.assertIn(self.tag, consensus_tags)
+
+    def test_claimed_creator_tag_priority(self):
+        self.creator.claimed_by_did = self.user1.username
+        self.creator.tags.add(self.tag)
+        self.creator.save()
+
+        self.client.force_login(self.user1)
+        resp = self.client.get(reverse("core:leaderboard"))
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "[OWNER]")
+
+
+class NostrProtocolAndClaimTest(TestCase):
+    def setUp(self):
+        self.user = UserModel.objects.create_user("did:key:nostr-tester")
+        self.creator = Creator.objects.create(name="Nostr Podcaster")
+        self.client.force_login(self.user)
+        self.privkey = "B7E151628AED2A6ABF7158809CF4F3C762E7160F38B4DA56A784D9045190CFEF"
+        self.pubkey, _ = sign_nostr_claim(self.privkey, "dummy")
+
+    def test_nostr_kind_30024_serialization_format(self):
+        tag = SubjectTag.objects.create(label="Podcasting", slug="podcasting", tier="PILLAR")
+        self.creator.tags.add(tag)
+        CuratorVote.objects.create(user=self.user, creator=self.creator, priority=1)
+
+        votes_qs = CuratorVote.objects.filter(user=self.user)
+        event = serialize_curator_registry_event(self.user, votes_qs)
+
+        self.assertEqual(event["kind"], 30024)
+        self.assertIn(["d", "iyou_clar_registry"], event["tags"])
+        self.assertTrue(
+            any(t[0] == "creator" and t[1] == str(self.creator.pk) for t in event["tags"])
+        )
+        self.assertIn(["t", "podcasting"], event["tags"])
+
+        content_list = json.loads(event["content"])
+        self.assertEqual(len(content_list), 1)
+        self.assertEqual(content_list[0]["name"], "Nostr Podcaster")
+
+    def test_nostr_claim_verification_success_and_tamper_rejection(self):
+        token = str(self.creator.verification_token)
+        pubkey, sig = sign_nostr_claim(self.privkey, token)
+
+        # 1. Tampered signature fails
+        bad_resp = self.client.post(
+            reverse("core:claim_nostr", args=[self.creator.pk]),
+            json.dumps({
+                "pubkey": pubkey,
+                "signature": "ff" * 64,
+                "challenge": token,
+            }),
+            content_type="application/json",
+        )
+        self.assertEqual(bad_resp.status_code, 400)
+        self.creator.refresh_from_db()
+        self.assertFalse(self.creator.is_verified)
+
+        # 2. Valid signature succeeds
+        good_resp = self.client.post(
+            reverse("core:claim_nostr", args=[self.creator.pk]),
+            json.dumps({
+                "pubkey": pubkey,
+                "signature": sig,
+                "challenge": token,
+            }),
+            content_type="application/json",
+        )
+        self.assertEqual(good_resp.status_code, 200)
+        data = good_resp.json()
+        self.assertTrue(data["valid"])
+        self.assertTrue(data["verified"])
+        self.creator.refresh_from_db()
+        self.assertTrue(self.creator.is_verified)
+        self.assertEqual(self.creator.claimed_by_did, f"nostr:{pubkey}")
+
+        # 3. Subsequent claim attempt returns 409 Conflict
+        conflict_resp = self.client.post(
+            reverse("core:claim_nostr", args=[self.creator.pk]),
+            json.dumps({
+                "pubkey": pubkey,
+                "signature": sig,
+                "challenge": token,
+            }),
+            content_type="application/json",
+        )
+        self.assertEqual(conflict_resp.status_code, 409)
+
+    def test_batch_reorder_registry_priorities(self):
+        c1 = Creator.objects.create(name="Creator A")
+        c2 = Creator.objects.create(name="Creator B")
+        c3 = Creator.objects.create(name="Creator C")
+
+        v1 = CuratorVote.objects.create(user=self.user, creator=c1, priority=10)
+        v2 = CuratorVote.objects.create(user=self.user, creator=c2, priority=20)
+        v3 = CuratorVote.objects.create(user=self.user, creator=c3, priority=30)
+
+        # Reorder to C, A, B
+        resp = self.client.post(
+            reverse("core:batch_reorder_registry"),
+            json.dumps({"order": [str(c3.pk), str(c1.pk), str(c2.pk)]}),
+            content_type="application/json",
+        )
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertTrue(data["valid"])
+        self.assertEqual(data["updated_count"], 3)
+
+        v1.refresh_from_db()
+        v2.refresh_from_db()
+        v3.refresh_from_db()
+        self.assertEqual(v3.priority, 1)
+        self.assertEqual(v1.priority, 2)
+        self.assertEqual(v2.priority, 3)
+
+    def test_export_format_nostr_30024(self):
+        CuratorVote.objects.create(user=self.user, creator=self.creator, priority=1)
+        resp = self.client.get(reverse("core:export_registry") + "?format=nostr_30024")
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertEqual(data["kind"], 30024)
+        self.assertIn(["d", "iyou_clar_registry"], data["tags"])
+
+    def test_decode_npub_and_verify_helpers(self):
+        token = "test-challenge-12345"
+        pubkey, sig = sign_nostr_claim(self.privkey, token)
+        self.assertTrue(verify_nostr_claim_signature(pubkey, token, sig))
+        self.assertFalse(verify_nostr_claim_signature(pubkey, "different-token", sig))
+        self.assertEqual(decode_npub(pubkey), pubkey)
+        self.assertEqual(decode_npub(""), "")
+
+    def test_blossom_media_fields_in_views_and_exports(self):
+        self.creator.avatar_url = "https://cdn.iyou.me/avatar.png"
+        self.creator.avatar_blossom_hash = "a" * 64
+        self.creator.save()
+
+        # 1. Leaderboard View renders avatar and Blossom hash
+        resp = self.client.get(reverse("core:leaderboard"))
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "https://cdn.iyou.me/avatar.png")
+        self.assertContains(resp, "BUD-01")
+
+        # 2. Export View includes avatar fields
+        CuratorVote.objects.create(user=self.user, creator=self.creator, priority=1)
+        exp_resp = self.client.get(reverse("core:export_registry"))
+        self.assertEqual(exp_resp.status_code, 200)
+        exp_data = exp_resp.json()
+        self.assertEqual(exp_data["registry"][0]["avatar_blossom_hash"], "a" * 64)
+
+
+
+
+

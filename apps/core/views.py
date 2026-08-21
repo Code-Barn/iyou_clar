@@ -13,7 +13,13 @@ from django.views.generic import FormView, TemplateView
 
 from .crypto import verify_attestation_signature
 from .forms import CreatorSuggestionForm
-from .models import Creator, CuratorVote, SubjectCategory
+from .models import (
+    Creator,
+    CreatorTagAttestation,
+    CuratorVote,
+    SubjectCategory,
+    SubjectTag,
+)
 from .scraper import verify_token_in_profile
 
 
@@ -41,7 +47,9 @@ def _geo_filter_kwargs_from_locality(locality):
     return geo
 
 
-def _build_annotated_queryset(locality, subject_slug=None, sort="total"):
+def _build_annotated_queryset(
+    locality, subject_slug=None, sort="total", tag_slug=None, pillar_slug=None
+):
     raw_geo = _geo_filter_kwargs_from_locality(locality)
     geo_kwargs = {f"votes__{k}": v for k, v in raw_geo.items()}
     total_filter = Q(**geo_kwargs) if geo_kwargs else Q()
@@ -59,16 +67,21 @@ def _build_annotated_queryset(locality, subject_slug=None, sort="total"):
         )
     )
 
-    if subject_slug:
-        qs = qs.filter(categories__slug=subject_slug)
+    if tag_slug:
+        qs = qs.filter(tags__slug=tag_slug)
+    elif pillar_slug:
+        qs = qs.filter(tags__slug=pillar_slug, tags__tier="PILLAR")
+    elif subject_slug:
+        qs = qs.filter(Q(categories__slug=subject_slug) | Q(tags__slug=subject_slug))
 
     order_map = {
         "total": "-total_regional_votes",
         "top_slots": "-num_one_placements",
         "dominance": "-dominance_ratio",
+        "velocity": "-vote_count",
     }
     order = order_map.get(sort, "-total_regional_votes")
-    return qs.order_by(order, "name")
+    return qs.distinct().order_by(order, "name")
 
 
 class LeaderboardView(TemplateView):
@@ -79,10 +92,18 @@ class LeaderboardView(TemplateView):
 
         locality = getattr(self.request, "locality", {})
         subject_slug = self.request.GET.get("subject")
+        tag_slug = self.request.GET.get("tag")
+        pillar_slug = self.request.GET.get("pillar")
         sort = self.request.GET.get("sort", "total")
         view_mode = self.request.GET.get("view", "global")
 
-        queryset = _build_annotated_queryset(locality, subject_slug, sort)
+        queryset = _build_annotated_queryset(
+            locality,
+            subject_slug=subject_slug,
+            sort=sort,
+            tag_slug=tag_slug,
+            pillar_slug=pillar_slug,
+        )
 
         if view_mode == "registry" and self.request.user.is_authenticated:
             queryset = queryset.filter(
@@ -121,13 +142,60 @@ class LeaderboardView(TemplateView):
             p for p in active_footprint_parts if p is not None
         ) or "GLOBAL"
 
-        ctx["page_obj"] = page_obj
-        ctx["creators"] = [
-            {
+        # Tally attestations on page creators
+        attestation_counts = {
+            (row["creator_id"], row["tag_id"]): row["count"]
+            for row in CreatorTagAttestation.objects.filter(
+                creator__in=page_obj.object_list
+            )
+            .values("creator_id", "tag_id")
+            .annotate(count=Count("id"))
+        }
+
+        user_attested_set = (
+            set(
+                CreatorTagAttestation.objects.filter(
+                    user=self.request.user, creator__in=page_obj.object_list
+                ).values_list("creator_id", "tag_id")
+            )
+            if self.request.user.is_authenticated
+            else set()
+        )
+
+        creators_context = []
+        for c in page_obj.object_list:
+            c_tags_map = {tag.pk: tag for tag in c.tags.all()}
+            attested_tags_for_c = list(
+                SubjectTag.objects.filter(creator_attestations__creator=c).distinct()
+            )
+            for at in attested_tags_for_c:
+                if at.pk not in c_tags_map:
+                    c_tags_map[at.pk] = at
+
+            c_tag_pks = {t.pk for t in c.tags.all()}
+            c_tags_serialized = [
+                {
+                    "id": str(tag.pk),
+                    "label": tag.label,
+                    "slug": tag.slug,
+                    "tier": tag.tier,
+                    "tier_display": tag.get_tier_display(),
+                    "attestation_count": attestation_counts.get((c.pk, tag.pk), 0),
+                    "user_attested": (c.pk, tag.pk) in user_attested_set,
+                    "is_self_attested": bool(c.claimed_by_did and tag.pk in c_tag_pks),
+                    "is_verified": tag.pk in c_tag_pks,
+                }
+                for tag in c_tags_map.values()
+            ]
+
+            creators_context.append({
                 "id": c.pk,
                 "name": c.name,
                 "bio": c.bio,
+                "avatar_url": c.avatar_url,
+                "avatar_blossom_hash": c.avatar_blossom_hash,
                 "is_verified": c.is_verified,
+                "claimed_by_did": c.claimed_by_did,
                 "vote_count": c.vote_count,
                 "total_regional_votes": getattr(c, "total_regional_votes", 0),
                 "num_one_placements": getattr(c, "num_one_placements", 0),
@@ -137,32 +205,128 @@ class LeaderboardView(TemplateView):
                     user_vote_map.get(c.pk, {}).get("priority")
                     if self.request.user.is_authenticated else None
                 ),
-                "social_links": list(
-                    c.social_links.select_related("platform").values(
-                        "platform__label", "platform__slug", "url"
-                    )
-                ),
+                "social_links": [
+                    {
+                        "platform__label": link.platform.label,
+                        "platform__slug": link.platform.slug,
+                        "platform__icon_slug": link.platform.icon_slug,
+                        "url": link.url,
+                        "handle_display": link.handle_display,
+                        "is_primary": link.is_primary,
+                        "is_verified": link.is_verified,
+                    }
+                    for link in c.social_links.select_related("platform").all()
+                ],
+                "tags": c_tags_serialized,
                 "categories": list(
                     c.categories.values("label", "slug")
                 ),
-            }
-            for c in page_obj.object_list
-        ]
+            })
+
+        ctx["page_obj"] = page_obj
+        ctx["creators"] = creators_context
         ctx["is_authenticated"] = self.request.user.is_authenticated
         ctx["ingest_form"] = CreatorSuggestionForm()
         ctx["subject_categories"] = SubjectCategory.objects.all()
+        ctx["subject_tags"] = SubjectTag.objects.all()
+        ctx["pillar_tags"] = SubjectTag.objects.filter(tier="PILLAR")
         ctx["active_subject_slug"] = subject_slug or ""
+        ctx["active_tag_slug"] = tag_slug or ""
+        ctx["active_pillar_slug"] = pillar_slug or ""
         ctx["active_sort"] = sort
         ctx["active_view"] = view_mode
         ctx["active_footprint"] = active_footprint
         return ctx
 
 
+class ToggleTagAttestationView(LoginRequiredMixin, View):
+    def post(self, request, creator_id, tag_slug):
+        creator = get_object_or_404(Creator, pk=creator_id)
+        tag = get_object_or_404(SubjectTag, slug=tag_slug)
+
+        with transaction.atomic():
+            attestation = CreatorTagAttestation.objects.filter(
+                creator=creator, tag=tag, user=request.user
+            ).first()
+
+            if attestation:
+                attestation.delete()
+                status_str = "removed"
+            else:
+                CreatorTagAttestation.objects.create(
+                    creator=creator, tag=tag, user=request.user
+                )
+                status_str = "added"
+
+            count = CreatorTagAttestation.objects.filter(
+                creator=creator, tag=tag
+            ).count()
+
+            # If consensus threshold (>=3) reached, promote to creator.tags
+            if count >= 3:
+                creator.tags.add(tag)
+
+            is_verified = creator.tags.filter(pk=tag.pk).exists()
+
+        return JsonResponse(
+            {
+                "valid": True,
+                "status": status_str,
+                "attestation_count": count,
+                "is_verified": is_verified,
+                "tag_slug": tag.slug,
+                "tag_label": tag.label,
+            }
+        )
+
+
+class BatchReorderRegistryView(LoginRequiredMixin, View):
+    def post(self, request):
+        body = {}
+        if request.content_type == "application/json":
+            try:
+                body = json.loads(request.body)
+            except (ValueError, AttributeError):
+                body = {}
+        body.update({k: v for k, v in request.POST.items()})
+
+        order = body.get("order")
+        if not isinstance(order, list):
+            return JsonResponse(
+                {"valid": False, "error": "Expected 'order' array of creator IDs."},
+                status=400,
+            )
+
+        with transaction.atomic():
+            updated_count = 0
+            for index, creator_id in enumerate(order, start=1):
+                updated = CuratorVote.objects.filter(
+                    user=request.user, creator_id=creator_id
+                ).update(priority=index)
+                updated_count += updated
+
+        return JsonResponse(
+            {"valid": True, "updated_count": updated_count}
+        )
+
+
 class ExportRegistryView(LoginRequiredMixin, View):
     def get(self, request):
         votes = CuratorVote.objects.filter(user=request.user).select_related(
             "creator"
-        ).prefetch_related("creator__categories")
+        ).prefetch_related(
+            "creator__categories",
+            "creator__tags",
+            "creator__social_links__platform",
+        )
+
+        fmt = request.GET.get("format", "json")
+        if fmt == "nostr_30024":
+            from .nostr import serialize_curator_registry_event
+
+            event = serialize_curator_registry_event(request.user, votes)
+            return JsonResponse(event)
+
         registry = []
         for vote in votes:
             creator = vote.creator
@@ -170,7 +334,10 @@ class ExportRegistryView(LoginRequiredMixin, View):
                 "creator_id": str(creator.pk),
                 "name": creator.name,
                 "bio": creator.bio,
+                "avatar_url": creator.avatar_url,
+                "avatar_blossom_hash": creator.avatar_blossom_hash,
                 "is_verified": creator.is_verified,
+                "claimed_by_did": creator.claimed_by_did,
                 "priority": vote.priority,
                 "vote_country": vote.vote_country,
                 "vote_state": vote.vote_state,
@@ -179,12 +346,17 @@ class ExportRegistryView(LoginRequiredMixin, View):
                     {"label": cat.label, "slug": cat.slug}
                     for cat in creator.categories.all()
                 ],
+                "tags": [
+                    {"label": tag.label, "slug": tag.slug, "tier": tag.tier}
+                    for tag in creator.tags.all()
+                ],
             })
         return JsonResponse({
             "registry": registry,
             "exported_at": __import__("datetime").datetime.now().isoformat(),
             "app": "iyou_clar",
         })
+
 
 
 class ToggleVoteView(LoginRequiredMixin, View):
@@ -309,6 +481,67 @@ class ClaimView(LoginRequiredMixin, View):
                 ),
             }
         )
+
+
+class NostrClaimVerifyView(LoginRequiredMixin, View):
+    def post(self, request, creator_id):
+        creator = get_object_or_404(Creator, pk=creator_id)
+        if creator.claimed_by_did is not None:
+            return JsonResponse(
+                {"valid": False, "error": "This listing is already claimed."},
+                status=409,
+            )
+
+        body = {}
+        if request.content_type == "application/json":
+            try:
+                body = json.loads(request.body)
+            except (ValueError, AttributeError):
+                body = {}
+        body.update({k: v for k, v in request.POST.items()})
+
+        pubkey = body.get("pubkey") or ""
+        signature = body.get("signature") or ""
+        challenge = body.get("challenge") or creator.verification_token
+
+        if not pubkey or not signature or not challenge:
+            return JsonResponse(
+                {"valid": False, "error": "Missing pubkey, signature, or challenge token."},
+                status=400,
+            )
+
+        if str(challenge) != str(creator.verification_token):
+            return JsonResponse(
+                {"valid": False, "error": "Invalid verification challenge token."},
+                status=400,
+            )
+
+        from .nostr import decode_npub, verify_nostr_claim_signature
+
+        if not verify_nostr_claim_signature(pubkey, challenge, signature):
+            return JsonResponse(
+                {"valid": False, "error": "Cryptographic Schnorr signature verification failed."},
+                status=400,
+            )
+
+        pubkey_hex = decode_npub(pubkey)
+        did_identifier = f"nostr:{pubkey_hex}"
+
+        with transaction.atomic():
+            creator.is_verified = True
+            creator.claimed_by_did = did_identifier
+            creator.verification_token = ""
+            creator.save(update_fields=["is_verified", "claimed_by_did", "verification_token"])
+
+        return JsonResponse(
+            {
+                "valid": True,
+                "verified": True,
+                "claimed_by": creator.claimed_by_did,
+                "creator_id": str(creator.pk),
+            }
+        )
+
 
 
 class VerifyView(LoginRequiredMixin, View):
