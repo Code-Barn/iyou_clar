@@ -1,33 +1,70 @@
-<nav class="flex justify-center items-center gap-3 px-4 py-3 border-b border-slate-800 bg-stealth font-mono text-[13px] flex-wrap">
-  <a href="{% url 'core:leaderboard' %}" class="no-underline transition-colors duration-150 {% if active_view != 'registry' and active_sort != 'velocity' %}text-emerald-400 font-semibold{% else %}text-slate-400 hover:text-white{% endif %}">[ 🌐 Global ]</a>
-  <a href="{% url 'core:leaderboard' %}?sort=velocity{% if active_tag_slug %}&tag={{ active_tag_slug }}{% elif active_subject_slug %}&subject={{ active_subject_slug }}{% endif %}" class="no-underline transition-colors duration-150 {% if active_sort == 'velocity' and active_view != 'registry' %}text-emerald-400 font-semibold{% else %}text-slate-400 hover:text-white{% endif %}">[ 🔥 Velocity ]</a>
-  {% if is_authenticated %}
-  <a href="{% url 'core:leaderboard' %}?view=registry" class="no-underline transition-colors duration-150 {% if active_view == 'registry' %}text-emerald-400 font-semibold{% else %}text-slate-400 hover:text-white{% endif %}">[ ⭐ My Registry ]</a>
-  {% endif %}
-  <a href="#suggest" id="suggestBtn" class="text-slate-500 no-underline transition-colors duration-150 hover:text-white">+ Suggest Content Creator</a>
-  <a href="#" id="exportConfigBtn" class="text-slate-500 no-underline transition-colors duration-150 hover:text-white cursor-pointer">[ EXPORT_CONFIG ]</a>
-  <input type="text" id="searchFilter" placeholder="[ SEARCH_REGISTRY_REGIONS:_* ]" class="bg-slate-800 border border-slate-700 rounded text-slate-200 py-1 px-2.5 text-[11px] font-mono w-60 outline-none focus:border-emerald-500 transition-colors duration-150">
-  <span id="meshBadge" class="hidden text-[11px] bg-emerald-500/10 text-emerald-500 py-0.5 px-2 rounded-full border border-emerald-500/30">Sovereign Mesh Active</span>
-</nav>
+{% load static %}
+<div class="border-b transition-colors duration-200 bg-slate-100/90 border-slate-200 text-slate-800 dark:bg-slate-900/90 dark:border-slate-800 dark:text-slate-200 px-4 sm:px-6 lg:px-8 py-2.5 text-xs font-mono">
+  <div class="max-w-7xl mx-auto flex flex-col gap-2">
+    
+    <!-- Top Action Track: Navigation Modes, Actions & Real-Time Filter -->
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <!-- Left: Discovery & View Modes -->
+      <div class="flex flex-wrap items-center gap-1.5 sm:gap-2">
+        <a href="{% url 'core:leaderboard' %}" 
+           class="px-2.5 py-1 rounded transition-colors {% if not request.GET.view and not request.GET.sort == 'velocity' %}bg-emerald-500 text-white font-bold dark:bg-emerald-500/20 dark:text-emerald-400 dark:border dark:border-emerald-500/40{% else %}text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200{% endif %}">
+          [ 🌐 Global ]
+        </a>
+        <a href="{% url 'core:leaderboard' %}?sort=velocity" 
+           class="px-2.5 py-1 rounded transition-colors {% if request.GET.sort == 'velocity' %}bg-emerald-500 text-white font-bold dark:bg-emerald-500/20 dark:text-emerald-400 dark:border dark:border-emerald-500/40{% else %}text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200{% endif %}">
+          [ 🔥 Velocity ]
+        </a>
+        {% if user.is_authenticated or request.user.is_authenticated %}
+        <a href="{% url 'core:leaderboard' %}?view=registry" 
+           class="px-2.5 py-1 rounded transition-colors {% if request.GET.view == 'registry' %}bg-emerald-500 text-white font-bold dark:bg-emerald-500/20 dark:text-emerald-400 dark:border dark:border-emerald-500/40{% else %}text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200{% endif %}">
+          [ ⭐ My Registry ]
+        </a>
+        {% endif %}
+        <a href="#suggest-creator" class="text-slate-500 hover:text-emerald-600 dark:text-slate-400 dark:hover:text-emerald-400 transition-colors ml-1">
+          + Suggest Creator
+        </a>
+      </div>
 
-<div class="flex justify-center items-center gap-2 px-4 py-2 border-b border-slate-800 bg-stealth-deep font-mono text-xs flex-wrap" id="subject-decks">
-  <span class="text-slate-500 text-[10px] uppercase tracking-wider mr-1">Decks:</span>
-  <a href="{% url 'core:leaderboard' %}{% if active_sort != 'total' %}?sort={{ active_sort }}{% endif %}"
-     class="inline-block px-2 py-0.5 rounded text-[11px] font-mono no-underline transition-all duration-150 {% if not active_tag_slug and not active_subject_slug %}bg-emerald-500 text-stealth font-semibold{% else %}bg-slate-800 text-slate-400 border border-slate-700 hover:bg-emerald-500 hover:text-stealth{% endif %}">[ all ]</a>
-  {% for tag in pillar_tags %}
-    <a href="{% url 'core:leaderboard' %}?tag={{ tag.slug }}{% if active_sort != 'total' %}&sort={{ active_sort }}{% endif %}{% if active_view == 'registry' %}&view=registry{% endif %}"
-       class="inline-block px-2.5 py-0.5 rounded text-[11px] font-mono no-underline transition-all duration-150 {% if active_tag_slug == tag.slug or active_subject_slug == tag.slug %}bg-emerald-500 text-stealth font-semibold{% else %}bg-slate-800 text-slate-400 border border-slate-700 hover:bg-emerald-500 hover:text-stealth{% endif %}"
-    >[ {{ tag.label|lower }} ]</a>
-  {% empty %}
-    {% for cat in subject_categories %}
-      <a href="{% url 'core:leaderboard' %}?subject={{ cat.slug }}{% if active_sort != 'total' %}&sort={{ active_sort }}{% endif %}{% if active_view == 'registry' %}&view=registry{% endif %}"
-         class="inline-block px-2.5 py-0.5 rounded text-[11px] font-mono no-underline transition-all duration-150 {% if active_subject_slug == cat.slug %}bg-emerald-500 text-stealth font-semibold{% else %}bg-slate-800 text-slate-400 border border-slate-700 hover:bg-emerald-500 hover:text-stealth{% endif %}"
-      >[ {{ cat.label|lower }} ]</a>
-    {% endfor %}
-  {% endfor %}
-</div>
+      <!-- Right: Export & Search Input -->
+      <div class="flex items-center gap-2">
+        {% if user.is_authenticated or request.user.is_authenticated %}
+        <a href="{% url 'core:export_registry' %}?format=nostr_30024" 
+           class="px-2 py-1 rounded bg-slate-200 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-purple-600 dark:text-purple-400 border border-slate-300 dark:border-slate-700 transition-colors" title="Export Nostr Kind 30024">
+          [ ⚡ Nostr 30024 ]
+        </a>
+        {% endif %}
+        <a href="{% url 'core:export_registry' %}" 
+           class="px-2 py-1 rounded bg-slate-200 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-700 transition-colors">
+          [ EXPORT_CONFIG ]
+        </a>
+        <input type="text" 
+               id="registry-search-input" 
+               placeholder="[ SEARCH_REGISTRY_REGIONS:_* ]" 
+               class="bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-emerald-400 placeholder-slate-400 dark:placeholder-slate-600 px-2.5 py-1 rounded focus:outline-none focus:border-emerald-500 text-xs w-44 sm:w-60">
+      </div>
+    </div>
 
-<div class="flex justify-center items-center gap-3 px-4 py-1.5 border-b border-slate-800 bg-stealth font-mono text-[11px] text-slate-500">
-  <span>SCOPE: [ <span class="text-emerald-500 font-semibold">{{ active_tag_slug|default:active_subject_slug|default:"ALL" }}</span> // <span class="text-emerald-500 font-semibold">{{ active_footprint }}</span> // <span class="text-slate-400">{{ active_sort|upper }}</span> ]</span>
+    <!-- Bottom Taxonomy Pill Track & Scope Badge -->
+    <div class="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-slate-200 dark:border-slate-800 text-[11px]">
+      <div class="flex flex-wrap items-center gap-1">
+        <span class="text-slate-400 dark:text-slate-500 mr-1">Decks:</span>
+        <a href="{% url 'core:leaderboard' %}" 
+           class="px-2 py-0.5 rounded {% if not active_subject %}bg-emerald-600 text-white font-bold dark:bg-emerald-500 dark:text-slate-950{% else %}text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 bg-slate-200 dark:bg-slate-800/60{% endif %}">
+          [ all ]
+        </a>
+        {% for tag in pillar_tags %}
+        <a href="{% url 'core:leaderboard' %}?pillar={{ tag.slug }}" 
+           class="px-2 py-0.5 rounded {% if active_subject == tag.slug %}bg-emerald-600 text-white font-bold dark:bg-emerald-500 dark:text-slate-950{% else %}text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 bg-slate-200 dark:bg-slate-800/60{% endif %}">
+          [ {{ tag.label|lower }} ]
+        </a>
+        {% endfor %}
+      </div>
+
+      <div class="text-slate-500 dark:text-slate-400 text-[10px] tracking-wider uppercase">
+        SCOPE: [ <span class="text-emerald-600 dark:text-emerald-400">{{ active_subject|default:"ALL" }}</span> // <span class="text-emerald-600 dark:text-emerald-400">{{ active_footprint|default:"GLOBAL" }}</span> ]
+      </div>
+    </div>
+
+  </div>
 </div>
 

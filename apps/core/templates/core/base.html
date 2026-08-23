@@ -4,76 +4,63 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>{% block title %}CLAR — Curated Ledger of Authority & Ranking{% endblock %}</title>
+  <title>{% block title %}iyou_clar — Curated Ledger of Authority and Ranking{% endblock %}</title>
+
+  <!-- Anti-Flash Zero-Flicker Theme Script -->
   <script>
-    // Prevent script execution crashes if runtime tailwind variables are unresolved
-    if (typeof tailwind !== 'undefined') {
-      tailwind.config = {
-        theme: {
-          extend: {
-            colors: {
-              stealth: { DEFAULT: '#0B0F19', deep: '#0D111C' },
-            },
-            fontFamily: { mono: ['"SF Mono"', '"Fira Code"', '"Cascadia Code"', '"JetBrains Mono"', 'ui-monospace', 'monospace'] },
-          },
-        },
+    (function() {
+      const cookieMatch = document.cookie.match(/(?:^|; )clar_theme=([^;]*)/);
+      const theme = cookieMatch ? decodeURIComponent(cookieMatch[1]) : (localStorage.getItem('clar_theme') || 'dark');
+      if (theme === 'dark' || theme === 'stealth') {
+        document.documentElement.classList.add('dark');
+      } else {
+        document.documentElement.classList.remove('dark');
+      }
+    })();
+  </script>
+
+  <!-- Tailwind CSS CDN & Safe Init Fallback -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            onyx: '#0B0F19',
+            emerald: {
+              300: '#6EE7B7',
+              400: '#34D399',
+              500: '#10B981',
+              600: '#059669',
+            }
+          }
+        }
       }
     }
   </script>
-  <!-- REPLACE WITH STATIC TAILWIND CSS - Rule 7 compliance -->
-  <!-- <script src="https://cdn.tailwindcss.com"></script> -->
-  <link rel="stylesheet" href="{% static 'css/output.css' %}">
-  <style>
-    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-    body {
-      background: #0B0F19;
-      color: #E2E8F0;
-      font-family: "SF Mono", "Fira Code", "Cascadia Code", "JetBrains Mono", ui-monospace, monospace;
-      font-size: 14px;
-      line-height: 1.5;
-      min-height: 100vh;
-    }
-    a { color: #10B981; text-decoration: none; }
-    a:hover { text-decoration: underline; }
-    .text-muted { color: #64748B; }
-    .text-green { color: #10B981; }
-    .badge {
-      display: inline-block;
-      padding: 0.125rem 0.5rem;
-      border-radius: 999px;
-      font-size: 0.75rem;
-      font-weight: 600;
-      letter-spacing: 0.05em;
-      text-transform: uppercase;
-    }
-    .badge-verified { background: #10B981; color: #0B0F19; }
-    .badge-unverified { background: #1E293B; color: #64748B; }
-    h1, h2, h3 { font-weight: 600; letter-spacing: -0.02em; }
-    @keyframes pulse { 0%,100% { opacity:1; } 50% { opacity:0.4; } }
-
-    {% block extra_style %}{% endblock %}
-  </style>
-</head>
-<body>
-  {% include "core/includes/_ecosystem_bar.html" %}
-  {% include "core/includes/_standard_header.html" %}
-  {% include "core/includes/_nav.html" %}
   {% include "core/includes/_tailwind_safe_init.html" %}
-  <main class="max-w-[1200px] mx-auto px-4 pt-6">
+
+  {% block extra_head %}{% endblock %}
+</head>
+<body class="min-h-screen flex flex-col transition-colors duration-200 bg-slate-50 text-slate-900 dark:bg-[#0B0F19] dark:text-gray-200">
+
+  <!-- Layer 0: Sovereign Ecosystem Top Bar (Fixed 4px slide-down on hover) -->
+  {% include "core/includes/_ecosystem_bar.html" %}
+
+  <!-- Layer 1: Universal Standard Header (Emerald brand + Sovereign Key Auth) -->
+  {% include "core/includes/_standard_header.html" %}
+
+  <!-- Layer 2: CLAR Application Navigation Bar -->
+  {% include "core/includes/_nav.html" %}
+
+  <!-- Main Viewport Canvas -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
     {% block content %}{% endblock %}
   </main>
-  {% block extra_script %}{% endblock %}
-  <script>
-    document.addEventListener("DOMContentLoaded", function () {
-      var badge = document.getElementById("meshBadge");
-      if (!badge) return;
-      var url = "{{ idp_home_url|default:'https://home.iyou.me/' }}";
-      var ctrl = new AbortController();
-      setTimeout(function () { ctrl.abort(); }, 300);
-      fetch(url, { signal: ctrl.signal, mode: 'no-cors' })
-        .then(function () { badge.classList.remove('hidden'); })
-        .catch(function () {});
-    });
-  </script>
+
+  <!-- Theme Toggle Controller -->
+  <script src="{% static 'js/theme.js' %}"></script>
+  {% block extra_js %}{% endblock %}
 </body>
 </html>

@@ -230,6 +230,7 @@ class LeaderboardView(TemplateView):
         ctx["subject_categories"] = SubjectCategory.objects.all()
         ctx["subject_tags"] = SubjectTag.objects.all()
         ctx["pillar_tags"] = SubjectTag.objects.filter(tier="PILLAR")
+        ctx["active_subject"] = pillar_slug or tag_slug or subject_slug or ""
         ctx["active_subject_slug"] = subject_slug or ""
         ctx["active_tag_slug"] = tag_slug or ""
         ctx["active_pillar_slug"] = pillar_slug or ""

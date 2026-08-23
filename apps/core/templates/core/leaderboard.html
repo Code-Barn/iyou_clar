@@ -3,604 +3,368 @@
 
 {% block title %}CLAR — Leaderboard{% endblock %}
 
-{% block extra_style %}
-  .leaderboard-table {
-    width: 100%;
-    border-collapse: collapse;
-    margin-top: 1.5rem;
-  }
-  .leaderboard-table th,
-  .leaderboard-table td {
-    padding: 0.75rem 0.5rem;
-    text-align: left;
-    border-bottom: 1px solid #1E293B;
-  }
-  .leaderboard-table th {
-    color: #64748B;
-    font-size: 0.7rem;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    border-bottom: 2px solid #1E293B;
-  }
-  .leaderboard-table tr.creator-row:hover { background: rgba(16, 185, 129, 0.04); }
-  .leaderboard-table tr.hl-local { background: rgba(16, 185, 129, 0.08); }
-  .leaderboard-table tr.hl-local:hover { background: rgba(16, 185, 129, 0.12); }
-  .rank-num { color: #64748B; font-size: 0.85rem; width: 3.2rem; }
-  .checkbox-cell { width: 3rem; text-align: center; }
-  .priority-cell { width: 6.5rem; text-align: center; }
-  .vote-checkbox {
-    width: 1.1rem;
-    height: 1.1rem;
-    accent-color: #10B981;
-    cursor: pointer;
-  }
-  .vote-checkbox:disabled { opacity: 0.35; cursor: not-allowed; }
-  .vote-count {
-    font-variant-numeric: tabular-nums;
-    min-width: 3rem;
-    text-align: right;
-  }
-  .metrics-cell {
-    font-variant-numeric: tabular-nums;
-    font-size: 0.75rem;
-    color: #94A3B8;
-    min-width: 8rem;
-  }
-  .social-links {
-    display: flex;
-    gap: 0.35rem;
-    flex-wrap: wrap;
-  }
-  .platform-badge {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.25rem;
-    padding: 0.125rem 0.4rem;
-    border: 1px solid #334155;
-    border-radius: 4px;
-    font-size: 0.68rem;
-    font-family: inherit;
-    color: #94A3B8;
-    text-decoration: none;
-    transition: all 0.15s ease-in-out;
-  }
-  .platform-badge:hover {
-    border-color: #10B981;
-    color: #10B981;
-    background: rgba(16, 185, 129, 0.08);
-  }
-  .platform-badge.is-primary {
-    border-color: rgba(16, 185, 129, 0.6);
-    color: #10B981;
-    background: rgba(16, 185, 129, 0.05);
-  }
-  .tag-pill {
-    display: inline-block;
-    padding: 0.1rem 0.35rem;
-    border-radius: 3px;
-    font-size: 0.65rem;
-    font-family: inherit;
-    line-height: 1.2;
-  }
-  .tag-pillar {
-    background: rgba(16, 185, 129, 0.15);
-    color: #10B981;
-    border: 1px solid rgba(16, 185, 129, 0.3);
-  }
-  .tag-subgenre {
-    background: rgba(56, 189, 248, 0.15);
-    color: #38BDF8;
-    border: 1px solid rgba(56, 189, 248, 0.3);
-  }
-  .tag-niche {
-    background: rgba(168, 85, 247, 0.15);
-    color: #C084FC;
-    border: 1px solid rgba(168, 85, 247, 0.3);
-  }
-  .drawer-toggle {
-    cursor: pointer;
-    user-select: none;
-    color: #64748B;
-    display: inline-block;
-    width: 1rem;
-    text-align: center;
-    font-size: 0.75rem;
-    transition: color 0.15s;
-  }
-  .drawer-toggle:hover { color: #10B981; }
-  .drawer-panel {
-    background: rgba(11, 15, 25, 0.95);
-    border-bottom: 1px solid #1E293B;
-  }
-  .link-hub-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-    gap: 0.5rem;
-  }
-  .link-hub-card {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 0.45rem 0.65rem;
-    background: #0D111C;
-    border: 1px solid #1E293B;
-    border-radius: 5px;
-    font-size: 0.72rem;
-  }
-  .leaderboard-meta {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    padding: 1rem 0;
-    border-bottom: 1px solid #1E293B;
-  }
-  .leaderboard-meta h1 {
-    font-size: 1.25rem;
-    color: #F1F5F9;
-  }
-  .leaderboard-meta .meta-sub {
-    color: #64748B;
-    font-size: 0.8rem;
-  }
-  .sort-bar {
-    display: flex;
-    gap: 0.5rem;
-    align-items: center;
-    font-size: 0.75rem;
-    font-family: inherit;
-  }
-  .sort-bar a {
-    color: #64748B;
-    text-decoration: none;
-    padding: 0.15rem 0.5rem;
-    border: 1px solid #334155;
-    border-radius: 4px;
-    transition: all 0.15s;
-  }
-  .sort-bar a:hover { border-color: #10B981; color: #10B981; }
-  .sort-bar a.active {
-    background: #10B981;
-    color: #0B0F19;
-    border-color: #10B981;
-    font-weight: 600;
-  }
-  .sync-toast {
-    position: fixed;
-    bottom: 1.5rem;
-    right: 1.5rem;
-    padding: 0.5rem 1rem;
-    background: #0B0F19;
-    border: 1px solid #10B981;
-    border-radius: 6px;
-    color: #10B981;
-    font-size: 0.75rem;
-    font-family: inherit;
-    opacity: 0;
-    transition: opacity 0.25s ease;
-    pointer-events: none;
-  }
-  .sync-toast.show { opacity: 1; }
-  .priority-btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 1.3rem;
-    height: 1.3rem;
-    border: 1px solid #334155;
-    border-radius: 4px;
-    background: #1E293B;
-    color: #94A3B8;
-    font-size: 0.75rem;
-    cursor: pointer;
-    transition: all 0.15s;
-    font-family: inherit;
-    line-height: 1;
-  }
-  .priority-btn:hover { border-color: #10B981; color: #10B981; background: rgba(16,185,129,0.08); }
-  .priority-btn:disabled { opacity: 0.3; cursor: not-allowed; }
-  .priority-badge {
-    display: inline-block;
-    min-width: 1.4rem;
-    text-align: center;
-    font-size: 0.75rem;
-    font-weight: 600;
-    color: #10B981;
-  }
-  .priority-controls {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.2rem;
-  }
-  .ingest-panel {
-    margin-top: 2rem;
-    padding: 1.25rem;
-    border: 1px solid #1E293B;
-    border-radius: 8px;
-    background: rgba(16, 185, 129, 0.02);
-  }
-  .ingest-panel h2 {
-    font-size: 0.9rem;
-    color: #F1F5F9;
-    margin-bottom: 0.75rem;
-  }
-  .ingest-form { display: flex; gap: 0.75rem; flex-wrap: wrap; align-items: end; }
-  .ingest-form label { font-size: 0.7rem; color: #64748B; display: block; margin-bottom: 0.2rem; }
-  .ingest-form input,
-  .ingest-form select,
-  .ingest-form textarea {
-    background: #1E293B;
-    border: 1px solid #334155;
-    border-radius: 4px;
-    color: #E2E8F0;
-    padding: 0.4rem 0.6rem;
-    font-size: 0.8rem;
-    font-family: inherit;
-  }
-  .ingest-form input:focus,
-  .ingest-form select:focus,
-  .ingest-form textarea:focus { outline: none; border-color: #10B981; }
-  .ingest-form .field-group { display: flex; flex-direction: column; }
-  .ingest-form .btn {
-    background: #10B981;
-    color: #0B0F19;
-    border: none;
-    border-radius: 4px;
-    padding: 0.4rem 1rem;
-    font-size: 0.8rem;
-    font-family: inherit;
-    font-weight: 600;
-    cursor: pointer;
-  }
-  .ingest-form .btn:hover { background: #059669; }
-  .ingest-error { color: #EF4444; font-size: 0.75rem; margin-top: 0.5rem; }
-  .ingest-success { color: #10B981; font-size: 0.75rem; margin-top: 0.5rem; }
+{% block extra_head %}
+<style>
   .sr-hidden { display: none !important; }
   @keyframes flash-sync {
-    0% { background: rgba(16, 185, 129, 0.3); }
-    100% { background: transparent; }
+    0% { background-color: rgba(16, 185, 129, 0.25); }
+    100% { background-color: transparent; }
   }
   .flash-row { animation: flash-sync 0.6s ease-out; }
+  #syncToast.show { opacity: 1; }
+</style>
 {% endblock %}
 
 {% block content %}
-  <div class="leaderboard-meta">
+  <!-- Sub-Header / Sort Controls -->
+  <div class="flex flex-wrap items-center justify-between gap-4 pb-4 mb-4 border-b border-slate-200 dark:border-slate-800">
     <div>
-      <h1>{% if active_view == "registry" %}My Registry{% else %}Leaderboard{% endif %}</h1>
-      <span class="meta-sub">{{ creators|length }} entries ·
-        {% if active_view == "registry" %}personal priority list{% else %}ranked by curator votes{% endif %}</span>
+      <h1 class="text-xl font-bold tracking-tight text-slate-900 dark:text-white">
+        {% if active_view == "registry" %}My Registry{% else %}Leaderboard{% endif %}
+      </h1>
+      <p class="text-xs text-slate-500 dark:text-slate-400 font-mono mt-0.5">
+        {{ creators|length }} entries · {% if active_view == "registry" %}personal priority list{% else %}ranked by curator votes{% endif %}
+      </p>
     </div>
-    <div class="sort-bar">
-      <span class="text-slate-500">SORT:</span>
-      <a href="?{% if active_tag_slug %}tag={{ active_tag_slug }}&{% elif active_subject_slug %}subject={{ active_subject_slug }}&{% endif %}sort=total{% if active_view == "registry" %}&view=registry{% endif %}"
-         class="{% if active_sort == "total" %}active{% endif %}">total</a>
-      <a href="?{% if active_tag_slug %}tag={{ active_tag_slug }}&{% elif active_subject_slug %}subject={{ active_subject_slug }}&{% endif %}sort=velocity{% if active_view == "registry" %}&view=registry{% endif %}"
-         class="{% if active_sort == "velocity" %}active{% endif %}">velocity</a>
-      <a href="?{% if active_tag_slug %}tag={{ active_tag_slug }}&{% elif active_subject_slug %}subject={{ active_subject_slug }}&{% endif %}sort=top_slots{% if active_view == "registry" %}&view=registry{% endif %}"
-         class="{% if active_sort == "top_slots" %}active{% endif %}">top_slots</a>
-      <a href="?{% if active_tag_slug %}tag={{ active_tag_slug }}&{% elif active_subject_slug %}subject={{ active_subject_slug }}&{% endif %}sort=dominance{% if active_view == "registry" %}&view=registry{% endif %}"
-         class="{% if active_sort == "dominance" %}active{% endif %}">dominance</a>
-      {% if is_authenticated %}
-        <span class="text-slate-700">|</span>
-        <a href="{% url 'core:leaderboard' %}" class="{% if active_view != "registry" %}active{% endif %} text-[0.7rem]">[global]</a>
-        <a href="{% url 'core:leaderboard' %}?view=registry" class="{% if active_view == "registry" %}active{% endif %} text-[0.7rem]">[my registry]</a>
-      {% endif %}
-      <span class="text-slate-700">|</span>
-      <a href="#" id="exportNostrBtn" class="text-[0.7rem] text-purple-400 hover:text-purple-300" title="Export as NIP-33 / Kind 30024 Parameterized Replaceable Event">[⚡ Nostr 30024]</a>
+
+    <!-- Sort Selector Track -->
+    <div class="flex flex-wrap items-center gap-1.5 text-xs font-mono">
+      <span class="text-slate-400 dark:text-slate-500 mr-1">SORT:</span>
+      <a href="?{% if active_tag_slug %}tag={{ active_tag_slug }}&{% elif active_pillar_slug %}pillar={{ active_pillar_slug }}&{% elif active_subject_slug %}subject={{ active_subject_slug }}&{% endif %}sort=total{% if active_view == "registry" %}&view=registry{% endif %}"
+         class="px-2.5 py-1 rounded transition-colors {% if active_sort == "total" %}bg-emerald-500 text-white font-bold dark:bg-emerald-500/20 dark:text-emerald-400 dark:border dark:border-emerald-500/40{% else %}bg-slate-200/70 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border border-slate-300/80 dark:border-slate-700{% endif %}">
+        total
+      </a>
+      <a href="?{% if active_tag_slug %}tag={{ active_tag_slug }}&{% elif active_pillar_slug %}pillar={{ active_pillar_slug }}&{% elif active_subject_slug %}subject={{ active_subject_slug }}&{% endif %}sort=velocity{% if active_view == "registry" %}&view=registry{% endif %}"
+         class="px-2.5 py-1 rounded transition-colors {% if active_sort == "velocity" %}bg-emerald-500 text-white font-bold dark:bg-emerald-500/20 dark:text-emerald-400 dark:border dark:border-emerald-500/40{% else %}bg-slate-200/70 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border border-slate-300/80 dark:border-slate-700{% endif %}">
+        velocity
+      </a>
+      <a href="?{% if active_tag_slug %}tag={{ active_tag_slug }}&{% elif active_pillar_slug %}pillar={{ active_pillar_slug }}&{% elif active_subject_slug %}subject={{ active_subject_slug }}&{% endif %}sort=top_slots{% if active_view == "registry" %}&view=registry{% endif %}"
+         class="px-2.5 py-1 rounded transition-colors {% if active_sort == "top_slots" %}bg-emerald-500 text-white font-bold dark:bg-emerald-500/20 dark:text-emerald-400 dark:border dark:border-emerald-500/40{% else %}bg-slate-200/70 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border border-slate-300/80 dark:border-slate-700{% endif %}">
+        top_slots
+      </a>
+      <a href="?{% if active_tag_slug %}tag={{ active_tag_slug }}&{% elif active_pillar_slug %}pillar={{ active_pillar_slug }}&{% elif active_subject_slug %}subject={{ active_subject_slug }}&{% endif %}sort=dominance{% if active_view == "registry" %}&view=registry{% endif %}"
+         class="px-2.5 py-1 rounded transition-colors {% if active_sort == "dominance" %}bg-emerald-500 text-white font-bold dark:bg-emerald-500/20 dark:text-emerald-400 dark:border dark:border-emerald-500/40{% else %}bg-slate-200/70 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border border-slate-300/80 dark:border-slate-700{% endif %}">
+        dominance
+      </a>
     </div>
   </div>
 
-  <table class="leaderboard-table" id="leaderboard">
-    <thead>
-      <tr>
-        <th>#</th>
-        {% if active_view == "registry" and is_authenticated %}
-          <th class="priority-cell">Priority / Order</th>
-        {% else %}
-          <th class="checkbox-cell">{% if is_authenticated %}✓{% endif %}</th>
-        {% endif %}
-        <th>Creator</th>
-        <th>Metrics</th>
-        <th>Links</th>
-        <th>Votes</th>
-      </tr>
-    </thead>
-    <tbody>
-      {% for c in creators %}
-      <tr
-        data-creator-id="{{ c.id }}"
-        data-creator-name="{{ c.name }}"
-        data-creator-bio="{{ c.bio }}"
-        data-creator-did="{{ c.claimed_by_did|default:'' }}"
-        data-creator-tags="{% for t in c.tags %}{{ t.slug }} {{ t.label }} {% endfor %}{% for cat in c.categories %}{{ cat.slug }} {{ cat.label }} {% endfor %}"
-        data-creator-platforms="{% for l in c.social_links %}{{ l.platform__slug }} {{ l.platform__label }} {% endfor %}"
-        data-creator-handles="{% for l in c.social_links %}{{ l.handle_display }} {% endfor %}"
-        data-creator-geo="{{ active_footprint }}"
-        class="creator-row {% if c.checked %}hl-local{% endif %}"
-      >
-        <td class="rank-num">
-          <span class="drawer-toggle" data-drawer-target="drawer-{{ c.id }}" title="Toggle Dossier">▶</span>
-          <span>{{ forloop.counter }}</span>
-        </td>
-        {% if active_view == "registry" and is_authenticated %}
-        <td class="priority-cell">
-          <div class="priority-controls">
-            <button class="priority-btn row-move-btn" data-dir="up" title="Move Up">▲</button>
-            <button class="priority-btn priority-down" data-creator-id="{{ c.id }}" data-delta="-1" title="decrease priority">−</button>
-            <span class="priority-badge" data-priority-display="{{ c.id }}">{{ c.priority|default:"—" }}</span>
-            <button class="priority-btn priority-up" data-creator-id="{{ c.id }}" data-delta="1" title="increase priority">+</button>
-            <button class="priority-btn row-move-btn" data-dir="down" title="Move Down">▼</button>
-          </div>
-        </td>
-        {% else %}
-        <td class="checkbox-cell">
-          <input
-            type="checkbox"
-            class="vote-checkbox"
-            data-creator-id="{{ c.id }}"
-            {% if c.checked %}checked{% endif %}
-            {% if not is_authenticated %}disabled{% endif %}
-          >
-        </td>
-        {% endif %}
-        <td>
-          <strong class="cursor-pointer hover:text-emerald-400 drawer-trigger" data-drawer-target="drawer-{{ c.id }}">{{ c.name }}</strong>
-          {% if c.is_verified or c.claimed_by_did %}
-            <span class="badge badge-verified ml-2" title="Claimed by {{ c.claimed_by_did }}">verified</span>
+  <!-- Leaderboard Table Container -->
+  <div class="overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/40 shadow-sm">
+    <table class="w-full border-collapse text-left font-mono text-xs" id="leaderboard">
+      <thead class="bg-slate-100/90 dark:bg-slate-900/90 text-[11px] uppercase tracking-wider text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
+        <tr>
+          <th class="px-3 py-3 w-14">#</th>
+          {% if active_view == "registry" and is_authenticated %}
+            <th class="px-3 py-3 text-center w-28">Priority / Order</th>
+          {% else %}
+            <th class="px-3 py-3 text-center w-12">{% if is_authenticated %}✓{% endif %}</th>
           {% endif %}
-          {% if c.bio %}
-            <br><span class="text-muted text-xs">{{ c.bio|truncatewords:15 }}</span>
+          <th class="px-3 py-3">Creator</th>
+          <th class="px-3 py-3 min-w-[130px]">Metrics</th>
+          <th class="px-3 py-3">Links</th>
+          <th class="px-3 py-3 text-right pr-4 w-16">Votes</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-slate-200 dark:divide-slate-800">
+        {% for c in creators %}
+        <tr
+          data-creator-id="{{ c.id }}"
+          data-creator-name="{{ c.name }}"
+          data-creator-bio="{{ c.bio }}"
+          data-creator-did="{{ c.claimed_by_did|default:'' }}"
+          data-creator-tags="{% for t in c.tags %}{{ t.slug }} {{ t.label }} {% endfor %}{% for cat in c.categories %}{{ cat.slug }} {{ cat.label }} {% endfor %}"
+          data-creator-platforms="{% for l in c.social_links %}{{ l.platform__slug }} {{ l.platform__label }} {% endfor %}"
+          data-creator-handles="{% for l in c.social_links %}{{ l.handle_display }} {% endfor %}"
+          data-creator-geo="{{ active_footprint }}"
+          class="creator-row transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/40 {% if c.checked %}hl-local bg-emerald-500/10 dark:bg-emerald-950/20{% endif %}"
+        >
+          <td class="rank-num px-3 py-3 text-slate-500 dark:text-slate-400">
+            <span class="drawer-toggle cursor-pointer select-none text-slate-400 hover:text-emerald-500 dark:hover:text-emerald-400 mr-1" data-drawer-target="drawer-{{ c.id }}" title="Toggle Dossier">▶</span>
+            <span>{{ forloop.counter }}</span>
+          </td>
+          {% if active_view == "registry" and is_authenticated %}
+          <td class="priority-cell px-3 py-3 text-center">
+            <div class="inline-flex items-center gap-1">
+              <button class="priority-btn row-move-btn px-1.5 py-0.5 rounded border border-slate-300 dark:border-slate-700 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 hover:text-emerald-500 dark:hover:text-emerald-400 text-xs transition-colors" data-dir="up" title="Move Up">▲</button>
+              <button class="priority-btn priority-down px-1.5 py-0.5 rounded border border-slate-300 dark:border-slate-700 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 hover:text-emerald-500 dark:hover:text-emerald-400 text-xs transition-colors" data-creator-id="{{ c.id }}" data-delta="-1" title="decrease priority">−</button>
+              <span class="priority-badge inline-block min-w-[1.5rem] text-center font-bold text-emerald-600 dark:text-emerald-400" data-priority-display="{{ c.id }}">{{ c.priority|default:"—" }}</span>
+              <button class="priority-btn priority-up px-1.5 py-0.5 rounded border border-slate-300 dark:border-slate-700 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 hover:text-emerald-500 dark:hover:text-emerald-400 text-xs transition-colors" data-creator-id="{{ c.id }}" data-delta="1" title="increase priority">+</button>
+              <button class="priority-btn row-move-btn px-1.5 py-0.5 rounded border border-slate-300 dark:border-slate-700 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 hover:text-emerald-500 dark:hover:text-emerald-400 text-xs transition-colors" data-dir="down" title="Move Down">▼</button>
+            </div>
+          </td>
+          {% else %}
+          <td class="checkbox-cell px-3 py-3 text-center">
+            <input
+              type="checkbox"
+              class="vote-checkbox w-4 h-4 rounded accent-emerald-500 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+              data-creator-id="{{ c.id }}"
+              {% if c.checked %}checked{% endif %}
+              {% if not is_authenticated %}disabled{% endif %}
+            >
+          </td>
           {% endif %}
-          {% if c.tags %}
-            <br>
-            <span class="inline-flex gap-1 mt-0.5 flex-wrap">
-              {% for tag in c.tags %}
-                <span class="tag-pill {% if tag.tier == 'PILLAR' %}tag-pillar{% elif tag.tier == 'SUBGENRE' %}tag-subgenre{% else %}tag-niche{% endif %}">
-                  [{{ tag.label }}]
-                </span>
+          <td class="px-3 py-3">
+            <strong class="cursor-pointer hover:text-emerald-600 dark:hover:text-emerald-400 text-slate-900 dark:text-slate-100 drawer-trigger transition-colors" data-drawer-target="drawer-{{ c.id }}">{{ c.name }}</strong>
+            {% if c.is_verified or c.claimed_by_did %}
+              <span class="inline-block px-1.5 py-0.2 rounded-full text-[10px] font-semibold bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-400 border border-emerald-300 dark:border-emerald-500/40 ml-1.5 uppercase" title="Claimed by {{ c.claimed_by_did }}">verified</span>
+            {% endif %}
+            {% if c.bio %}
+              <div class="text-slate-500 dark:text-slate-400 text-xs mt-0.5">{{ c.bio|truncatewords:15 }}</div>
+            {% endif %}
+            {% if c.tags %}
+              <div class="inline-flex gap-1 mt-1 flex-wrap">
+                {% for tag in c.tags %}
+                  <span class="inline-block px-1.5 py-0.5 rounded text-[10px] {% if tag.tier == 'PILLAR' %}bg-emerald-100 text-emerald-800 border border-emerald-300 dark:bg-emerald-950/40 dark:text-emerald-400 dark:border-emerald-800/60{% elif tag.tier == 'SUBGENRE' %}bg-sky-100 text-sky-800 border border-sky-300 dark:bg-sky-950/40 dark:text-sky-400 dark:border-sky-800/60{% else %}bg-purple-100 text-purple-800 border border-purple-300 dark:bg-purple-950/40 dark:text-purple-400 dark:border-purple-800/60{% endif %}">
+                    [{{ tag.label }}]
+                  </span>
+                {% endfor %}
+              </div>
+            {% elif c.categories %}
+              <div class="inline-flex gap-1 mt-1 flex-wrap">
+                {% for cat in c.categories %}
+                  <span class="inline-block px-1.5 py-0.5 rounded text-[10px] bg-emerald-100 text-emerald-800 border border-emerald-300 dark:bg-emerald-950/40 dark:text-emerald-400 dark:border-emerald-800/60">[{{ cat.label }}]</span>
+                {% endfor %}
+              </div>
+            {% endif %}
+          </td>
+          <td class="metrics-cell px-3 py-3 tabular-nums text-slate-500 dark:text-slate-400 text-[11px]">
+            <span>[#1s: {{ c.num_one_placements }} // Ratio: {% if c.dominance_ratio is not None %}{{ c.dominance_ratio|floatformat:2 }}{% else %}0.00{% endif %}%]</span>
+          </td>
+          <td class="px-3 py-3">
+            <div class="flex gap-1.5 flex-wrap items-center">
+              {% for link in c.social_links %}
+                <a href="{{ link.url }}" class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border {% if link.is_primary %}border-emerald-400 dark:border-emerald-500/60 text-emerald-700 dark:text-emerald-400 bg-emerald-50/50 dark:bg-emerald-950/20{% else %}border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800/60{% endif %} hover:border-emerald-500 hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors text-[11px]" target="_blank" rel="noopener" title="{{ link.platform__label }}: {{ link.handle_display|default:link.url }}">
+                  <span class="font-bold text-[10px] text-emerald-600 dark:text-emerald-400">[{{ link.platform__icon_slug|slice:":3"|upper }}]</span>
+                  <span class="truncate max-w-[80px]">{{ link.handle_display|default:link.platform__label }}</span>
+                </a>
+              {% empty %}
+                <span class="text-slate-400 dark:text-slate-600 text-xs">—</span>
               {% endfor %}
-            </span>
-          {% elif c.categories %}
-            <br>
-            <span class="inline-flex gap-1 mt-0.5 flex-wrap">
-              {% for cat in c.categories %}
-                <span class="tag-pill tag-pillar">[{{ cat.label }}]</span>
-              {% endfor %}
-            </span>
-          {% endif %}
-        </td>
-        <td class="metrics-cell">
-          <span>[#1s: {{ c.num_one_placements }} // Ratio: {% if c.dominance_ratio is not None %}{{ c.dominance_ratio|floatformat:2 }}{% else %}0.00{% endif %}%]</span>
-        </td>
-        <td>
-          <div class="social-links">
-            {% for link in c.social_links %}
-              <a href="{{ link.url }}" class="platform-badge {% if link.is_primary %}is-primary{% endif %}" target="_blank" rel="noopener" title="{{ link.platform__label }}: {{ link.handle_display|default:link.url }}">
-                <span class="font-bold text-[10px] text-emerald-400">[{{ link.platform__icon_slug|slice:":3"|upper }}]</span>
-                <span class="truncate max-w-[80px]">{{ link.handle_display|default:link.platform__label }}</span>
-              </a>
-            {% empty %}
-              <span class="text-muted text-[0.7rem]">—</span>
-            {% endfor %}
-          </div>
-        </td>
-        <td class="vote-count">
-          <span class="vote-count-value" data-creator-id="{{ c.id }}">{{ c.vote_count }}</span>
-        </td>
-      </tr>
+            </div>
+          </td>
+          <td class="vote-count px-3 py-3 text-right pr-4 tabular-nums font-bold text-slate-800 dark:text-slate-200">
+            <span class="vote-count-value" data-creator-id="{{ c.id }}">{{ c.vote_count }}</span>
+          </td>
+        </tr>
 
-      <!-- Expandable Row Drawer -->
-      <tr id="drawer-{{ c.id }}" class="drawer-panel hidden" data-creator-id="{{ c.id }}">
-        <td colspan="6" class="p-0 border-b border-slate-800">
-          <div class="p-4 bg-slate-950/80 border-l-2 border-emerald-500 font-mono space-y-3">
-            <div class="flex justify-between items-start flex-wrap gap-2">
-              <div class="flex items-start gap-3">
-                {% if c.avatar_url %}
-                  <img src="{{ c.avatar_url }}" alt="{{ c.name }}" class="w-12 h-12 rounded-full border border-emerald-500/40 object-cover flex-shrink-0 bg-slate-900" onerror="this.style.display='none'">
-                {% elif c.avatar_blossom_hash %}
-                  <div class="w-12 h-12 rounded-full border border-purple-500/40 bg-slate-900 flex items-center justify-center text-[10px] text-purple-300 font-mono flex-shrink-0" title="Blossom BUD-01 SHA256: {{ c.avatar_blossom_hash }}">
-                    BUD-01
+        <!-- Expandable Row Drawer -->
+        <tr id="drawer-{{ c.id }}" class="drawer-panel hidden bg-slate-50/90 dark:bg-slate-950/90 border-b border-slate-200 dark:border-slate-800" data-creator-id="{{ c.id }}">
+          <td colspan="6" class="p-0">
+            <div class="p-4 border-l-4 border-emerald-500 font-mono space-y-3">
+              <div class="flex justify-between items-start flex-wrap gap-3">
+                <div class="flex items-start gap-3">
+                  {% if c.avatar_url %}
+                    <img src="{{ c.avatar_url }}" alt="{{ c.name }}" class="w-12 h-12 rounded-full border border-emerald-500/40 object-cover flex-shrink-0 bg-slate-200 dark:bg-slate-900" onerror="this.style.display='none'">
+                  {% elif c.avatar_blossom_hash %}
+                    <div class="w-12 h-12 rounded-full border border-purple-500/40 bg-purple-50 dark:bg-slate-900 flex items-center justify-center text-[10px] text-purple-600 dark:text-purple-300 font-mono flex-shrink-0" title="Blossom BUD-01 SHA256: {{ c.avatar_blossom_hash }}">
+                      BUD-01
+                    </div>
+                  {% endif %}
+                  <div>
+                    <div class="flex items-center gap-2 flex-wrap">
+                      <span class="text-[11px] uppercase text-emerald-600 dark:text-emerald-400 font-bold tracking-wider">CREATOR DOSSIER // {{ c.name }}</span>
+                      {% if c.avatar_blossom_hash %}
+                        <span class="text-[9px] px-1.5 py-0.5 rounded bg-purple-100 dark:bg-purple-500/10 border border-purple-300 dark:border-purple-500/30 text-purple-700 dark:text-purple-300 font-mono" title="{{ c.avatar_blossom_hash }}">
+                          🌸 BUD-01: {{ c.avatar_blossom_hash|slice:":10" }}...
+                        </span>
+                      {% endif %}
+                    </div>
+                    <p class="text-slate-700 dark:text-slate-300 text-xs mt-1 leading-relaxed max-w-3xl">
+                      {% if c.bio %}{{ c.bio }}{% else %}<span class="italic text-slate-400 dark:text-slate-500">No extended bio registered yet.</span>{% endif %}
+                    </p>
                   </div>
-                {% endif %}
-                <div>
-                  <div class="flex items-center gap-2 flex-wrap">
-                    <span class="text-[11px] uppercase text-emerald-400 font-bold tracking-wider">CREATOR DOSSIER // {{ c.name }}</span>
-                    {% if c.avatar_blossom_hash %}
-                      <span class="text-[9px] px-1.5 py-0.5 rounded bg-purple-500/10 border border-purple-500/30 text-purple-300 font-mono" title="{{ c.avatar_blossom_hash }}">
-                        🌸 BUD-01: {{ c.avatar_blossom_hash|slice:":10" }}...
+                </div>
+                <div class="claim-badge-container">
+                  {% if c.is_verified or c.claimed_by_did %}
+                    <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-emerald-100 dark:bg-emerald-500/10 border border-emerald-300 dark:border-emerald-500/30 text-emerald-800 dark:text-emerald-400 text-xs">
+                      <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
+                      Attested DID: <span class="text-slate-900 dark:text-slate-200 font-semibold">{{ c.claimed_by_did|truncatechars:24 }}</span>
+                    </span>
+                  {% else %}
+                    <div class="flex items-center gap-2">
+                      <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-amber-100 dark:bg-amber-500/10 border border-amber-300 dark:border-amber-500/30 text-amber-800 dark:text-amber-400 text-xs">
+                        <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
+                        Unclaimed Listing
                       </span>
-                    {% endif %}
-                  </div>
-                  <p class="text-slate-300 text-xs mt-1 leading-relaxed max-w-3xl">
-                    {% if c.bio %}{{ c.bio }}{% else %}<span class="italic text-slate-500">No extended bio registered yet.</span>{% endif %}
-                  </p>
+                      {% if is_authenticated %}
+                        <button class="nostr-claim-btn inline-flex items-center gap-1 px-2.5 py-1 rounded bg-purple-100 hover:bg-purple-200 dark:bg-purple-500/10 dark:hover:bg-purple-500/20 border border-purple-300 dark:border-purple-500/30 text-purple-700 hover:text-purple-800 dark:text-purple-300 dark:hover:text-purple-200 transition-colors text-xs cursor-pointer" data-creator-id="{{ c.id }}" title="Cryptographically claim listing with your Nostr secret">
+                          ⚡ Claim with Nostr Key
+                        </button>
+                      {% endif %}
+                    </div>
+                  {% endif %}
                 </div>
               </div>
-              <div class="claim-badge-container">
-                {% if c.is_verified or c.claimed_by_did %}
-                  <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-xs">
-                    <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
-                    Attested DID: <span class="text-slate-200 font-semibold">{{ c.claimed_by_did|truncatechars:24 }}</span>
-                  </span>
-                {% else %}
-                  <div class="flex items-center gap-2">
-                    <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-amber-500/10 border border-amber-500/30 text-amber-400 text-xs">
-                      <span class="w-1.5 h-1.5 rounded-full bg-amber-400"></span>
-                      Unclaimed Listing
-                    </span>
-                    {% if is_authenticated %}
-                      <button class="nostr-claim-btn inline-flex items-center gap-1 px-2.5 py-1 rounded bg-purple-500/10 border border-purple-500/30 text-purple-300 hover:bg-purple-500/20 hover:text-purple-200 transition-colors text-xs cursor-pointer" data-creator-id="{{ c.id }}" title="Cryptographically claim listing with your Nostr secret">
-                        ⚡ Claim with Nostr Key
-                      </button>
-                    {% endif %}
-                  </div>
-                {% endif %}
-              </div>
-            </div>
 
-            <!-- "How to Find Me" Link Hub -->
-            <div>
-              <span class="text-[10px] uppercase text-slate-400 font-semibold tracking-wider">⚡ Sovereign Link Hub ("How to Find Me")</span>
-              <div class="link-hub-grid mt-1.5">
-                {% for link in c.social_links %}
-                  <a href="{{ link.url }}" target="_blank" rel="noopener" class="link-hub-card text-slate-300 hover:border-emerald-500 hover:text-emerald-300 transition-colors no-underline">
-                    <div class="flex items-center gap-2">
-                      <span class="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-800 text-emerald-400 text-[10px] font-bold uppercase">
-                        {{ link.platform__icon_slug }}
-                      </span>
-                      <div class="flex flex-col">
-                        <span class="font-semibold text-xs text-slate-200">{{ link.platform__label }}</span>
-                        <span class="text-slate-400 text-[10px] truncate max-w-[150px]">{{ link.handle_display|default:link.url }}</span>
+              <!-- Link Hub -->
+              <div>
+                <span class="text-[10px] uppercase text-slate-500 dark:text-slate-400 font-semibold tracking-wider">⚡ Sovereign Link Hub ("How to Find Me")</span>
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 mt-1.5">
+                  {% for link in c.social_links %}
+                    <a href="{{ link.url }}" target="_blank" rel="noopener" class="flex items-center justify-between p-2 rounded bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:border-emerald-500 hover:text-emerald-600 dark:hover:text-emerald-300 transition-colors text-xs shadow-sm">
+                      <div class="flex items-center gap-2">
+                        <span class="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-emerald-600 dark:text-emerald-400 text-[10px] font-bold uppercase">
+                          {{ link.platform__icon_slug }}
+                        </span>
+                        <div class="flex flex-col">
+                          <span class="font-semibold text-xs text-slate-800 dark:text-slate-200">{{ link.platform__label }}</span>
+                          <span class="text-slate-400 dark:text-slate-500 text-[10px] truncate max-w-[150px]">{{ link.handle_display|default:link.url }}</span>
+                        </div>
                       </div>
-                    </div>
-                    <div class="flex items-center gap-1">
-                      {% if link.is_primary %}
-                        <span class="text-[9px] px-1 py-0.5 rounded bg-emerald-500/20 text-emerald-400 uppercase font-semibold">Primary</span>
-                      {% endif %}
-                      {% if link.is_verified %}
-                        <span class="text-[9px] px-1 py-0.5 rounded bg-sky-500/20 text-sky-400 uppercase font-semibold">Verified</span>
-                      {% endif %}
-                    </div>
-                  </a>
-                {% empty %}
-                  <span class="text-slate-500 text-xs italic">No platforms connected.</span>
-                {% endfor %}
-              </div>
-            </div>
-
-            <!-- Tags Hierarchy & Curator Attestations -->
-            <div class="pt-1">
-              <span class="text-[10px] uppercase text-slate-400 font-semibold tracking-wider">Taxonomy & Curator Attestations:</span>
-              <div class="flex items-center gap-2 flex-wrap text-xs mt-1.5 creator-tag-list" data-creator-id="{{ c.id }}">
-                {% for tag in c.tags %}
-                  <span class="inline-flex items-center gap-1 p-0.5 pr-1 rounded border {% if tag.is_verified %}border-emerald-500/40 bg-emerald-950/30{% else %}border-slate-800 bg-slate-900/40{% endif %} font-mono text-[11px] tag-chip-wrapper" data-tag-slug="{{ tag.slug }}">
-                    <a href="?tag={{ tag.slug }}" class="tag-pill {% if tag.tier == 'PILLAR' %}tag-pillar{% elif tag.tier == 'SUBGENRE' %}tag-subgenre{% else %}tag-niche{% endif %} no-underline">
-                      #{{ tag.slug }}
-                    </a>
-                    {% if tag.is_self_attested %}
-                      <span class="text-[9px] px-1 py-0.2 rounded bg-emerald-500/20 text-emerald-400 uppercase font-semibold" title="Claimed Owner Tag">[OWNER]</span>
-                    {% endif %}
-                    <button
-                      class="attest-tag-btn text-[10px] px-1.5 py-0.5 rounded border border-slate-700 hover:border-emerald-500 {% if tag.user_attested %}bg-emerald-500/20 text-emerald-400 border-emerald-500{% else %}bg-slate-800 text-slate-400{% endif %} cursor-pointer transition-colors"
-                      data-creator-id="{{ c.id }}"
-                      data-tag-slug="{{ tag.slug }}"
-                      {% if not is_authenticated %}disabled title="Sign in to attest tags"{% else %}title="Toggle your attestation"{% endif %}
-                    >
-                      <span class="attest-count">{{ tag.attestation_count }}</span>★
-                    </button>
-                  </span>
-                {% empty %}
-                  {% for cat in c.categories %}
-                    <a href="?subject={{ cat.slug }}" class="tag-pill tag-pillar no-underline hover:opacity-80">
-                      [PILLAR] {{ cat.label }}
+                      <div class="flex items-center gap-1">
+                        {% if link.is_primary %}
+                          <span class="text-[9px] px-1 py-0.5 rounded bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-400 uppercase font-semibold">Primary</span>
+                        {% endif %}
+                        {% if link.is_verified %}
+                          <span class="text-[9px] px-1 py-0.5 rounded bg-sky-100 text-sky-800 dark:bg-sky-500/20 dark:text-sky-400 uppercase font-semibold">Verified</span>
+                        {% endif %}
+                      </div>
                     </a>
                   {% empty %}
-                    <span class="text-slate-600 italic text-[11px]">Unassigned</span>
+                    <span class="text-slate-400 dark:text-slate-500 text-xs italic">No platforms connected.</span>
                   {% endfor %}
-                {% endfor %}
+                </div>
+              </div>
 
-                {% if is_authenticated %}
-                  <div class="inline-flex items-center ml-2">
-                    <select class="quick-attest-select bg-slate-900 border border-slate-800 rounded text-slate-300 text-[10px] px-2 py-1 outline-none focus:border-emerald-500" data-creator-id="{{ c.id }}">
-                      <option value="">+ Attest Tag...</option>
-                      {% for st in subject_tags %}
-                        <option value="{{ st.slug }}">{{ st.label }} ({{ st.tier }})</option>
-                      {% endfor %}
-                    </select>
-                  </div>
-                {% endif %}
+              <!-- Taxonomy Hierarchy & Curator Attestations -->
+              <div class="pt-1">
+                <span class="text-[10px] uppercase text-slate-500 dark:text-slate-400 font-semibold tracking-wider">Taxonomy & Curator Attestations:</span>
+                <div class="flex items-center gap-2 flex-wrap text-xs mt-1.5 creator-tag-list" data-creator-id="{{ c.id }}">
+                  {% for tag in c.tags %}
+                    <span class="inline-flex items-center gap-1 p-0.5 pr-1 rounded border {% if tag.is_verified %}border-emerald-300 bg-emerald-50 dark:border-emerald-500/40 dark:bg-emerald-950/30{% else %}border-slate-300 bg-slate-100 dark:border-slate-800 dark:bg-slate-900/40{% endif %} font-mono text-[11px] tag-chip-wrapper" data-tag-slug="{{ tag.slug }}">
+                      <a href="?tag={{ tag.slug }}" class="inline-block px-1.5 py-0.2 rounded text-[10px] {% if tag.tier == 'PILLAR' %}text-emerald-700 dark:text-emerald-400{% elif tag.tier == 'SUBGENRE' %}text-sky-700 dark:text-sky-400{% else %}text-purple-700 dark:text-purple-400{% endif %} hover:underline">
+                        #{{ tag.slug }}
+                      </a>
+                      {% if tag.is_self_attested %}
+                        <span class="text-[9px] px-1 py-0.2 rounded bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-400 uppercase font-semibold" title="Claimed Owner Tag">[OWNER]</span>
+                      {% endif %}
+                      <button
+                        class="attest-tag-btn text-[10px] px-1.5 py-0.5 rounded border border-slate-300 hover:border-emerald-500 dark:border-slate-700 dark:hover:border-emerald-500 {% if tag.user_attested %}bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border-emerald-500{% else %}bg-slate-200 text-slate-600 dark:bg-slate-800 dark:text-slate-400{% endif %} cursor-pointer transition-colors"
+                        data-creator-id="{{ c.id }}"
+                        data-tag-slug="{{ tag.slug }}"
+                        {% if not is_authenticated %}disabled title="Sign in to attest tags"{% else %}title="Toggle your attestation"{% endif %}
+                      >
+                        <span class="attest-count">{{ tag.attestation_count }}</span>★
+                      </button>
+                    </span>
+                  {% empty %}
+                    {% for cat in c.categories %}
+                      <a href="?subject={{ cat.slug }}" class="inline-block px-1.5 py-0.5 rounded text-[10px] bg-emerald-100 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-400 border border-emerald-300 dark:border-emerald-800/60 hover:opacity-80">
+                        [PILLAR] {{ cat.label }}
+                      </a>
+                    {% empty %}
+                      <span class="text-slate-400 dark:text-slate-600 italic text-[11px]">Unassigned</span>
+                    {% endfor %}
+                  {% endfor %}
+
+                  {% if is_authenticated %}
+                    <div class="inline-flex items-center ml-2">
+                      <select class="quick-attest-select bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 rounded text-slate-700 dark:text-slate-300 text-[10px] px-2 py-1 outline-none focus:border-emerald-500" data-creator-id="{{ c.id }}">
+                        <option value="">+ Attest Tag...</option>
+                        {% for st in subject_tags %}
+                          <option value="{{ st.slug }}">{{ st.label }} ({{ st.tier }})</option>
+                        {% endfor %}
+                      </select>
+                    </div>
+                  {% endif %}
+                </div>
               </div>
             </div>
-          </div>
-        </td>
-      </tr>
-      {% empty %}
-      <tr>
-        <td colspan="6" class="text-muted text-center py-12">
-          No creators registered yet.
-        </td>
-      </tr>
-      {% endfor %}
-      <tr id="noMatchesRow" class="hidden">
-        <td colspan="6" class="text-center py-12 text-slate-500 font-mono text-xs">
-          # NO MATCHING RECORDS IN LOCAL REGISTRY
-        </td>
-      </tr>
-    </tbody>
-  </table>
+          </td>
+        </tr>
+        {% empty %}
+        <tr>
+          <td colspan="6" class="text-slate-400 dark:text-slate-500 text-center py-12">
+            No creators registered yet.
+          </td>
+        </tr>
+        {% endfor %}
+        <tr id="noMatchesRow" class="hidden">
+          <td colspan="6" class="text-center py-12 text-slate-500 font-mono text-xs">
+            # NO MATCHING RECORDS IN LOCAL REGISTRY
+          </td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
 
+  <!-- Pagination Controls -->
   {% if page_obj.paginator.num_pages > 1 %}
-  <div class="flex justify-center items-center gap-3 py-4 font-mono text-xs border-t border-slate-800 mt-4">
+  <div class="flex justify-center items-center gap-3 py-4 font-mono text-xs border-t border-slate-200 dark:border-slate-800 mt-4">
     {% if page_obj.has_previous %}
-      <a href="?page=1{% if active_tag_slug %}&tag={{ active_tag_slug }}{% elif active_subject_slug %}&subject={{ active_subject_slug }}{% endif %}{% if active_sort != "total" %}&sort={{ active_sort }}{% endif %}{% if active_view == "registry" %}&view=registry{% endif %}" class="text-slate-500 no-underline hover:text-emerald-500 transition-colors duration-150">[ FIRST ]</a>
-      <a href="?page={{ page_obj.previous_page_number }}{% if active_tag_slug %}&tag={{ active_tag_slug }}{% elif active_subject_slug %}&subject={{ active_subject_slug }}{% endif %}{% if active_sort != "total" %}&sort={{ active_sort }}{% endif %}{% if active_view == "registry" %}&view=registry{% endif %}" class="text-slate-500 no-underline hover:text-emerald-500 transition-colors duration-150">[ PREV ]</a>
+      <a href="?page=1{% if active_tag_slug %}&tag={{ active_tag_slug }}{% elif active_pillar_slug %}&pillar={{ active_pillar_slug }}{% elif active_subject_slug %}&subject={{ active_subject_slug }}{% endif %}{% if active_sort != "total" %}&sort={{ active_sort }}{% endif %}{% if active_view == "registry" %}&view=registry{% endif %}" class="text-slate-500 dark:text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors">[ FIRST ]</a>
+      <a href="?page={{ page_obj.previous_page_number }}{% if active_tag_slug %}&tag={{ active_tag_slug }}{% elif active_pillar_slug %}&pillar={{ active_pillar_slug }}{% elif active_subject_slug %}&subject={{ active_subject_slug }}{% endif %}{% if active_sort != "total" %}&sort={{ active_sort }}{% endif %}{% if active_view == "registry" %}&view=registry{% endif %}" class="text-slate-500 dark:text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors">[ PREV ]</a>
     {% else %}
-      <span class="text-slate-700">[ FIRST ]</span>
-      <span class="text-slate-700">[ PREV ]</span>
+      <span class="text-slate-300 dark:text-slate-700">[ FIRST ]</span>
+      <span class="text-slate-300 dark:text-slate-700">[ PREV ]</span>
     {% endif %}
-    <span class="text-slate-400">PAGE {{ page_obj.number }} OF {{ page_obj.paginator.num_pages }}</span>
+    <span class="text-slate-600 dark:text-slate-400">PAGE {{ page_obj.number }} OF {{ page_obj.paginator.num_pages }}</span>
     {% if page_obj.has_next %}
-      <a href="?page={{ page_obj.next_page_number }}{% if active_tag_slug %}&tag={{ active_tag_slug }}{% elif active_subject_slug %}&subject={{ active_subject_slug }}{% endif %}{% if active_sort != "total" %}&sort={{ active_sort }}{% endif %}{% if active_view == "registry" %}&view=registry{% endif %}" class="text-slate-500 no-underline hover:text-emerald-500 transition-colors duration-150">[ NEXT ]</a>
-      <a href="?page={{ page_obj.paginator.num_pages }}{% if active_tag_slug %}&tag={{ active_tag_slug }}{% elif active_subject_slug %}&subject={{ active_subject_slug }}{% endif %}{% if active_sort != "total" %}&sort={{ active_sort }}{% endif %}{% if active_view == "registry" %}&view=registry{% endif %}" class="text-slate-500 no-underline hover:text-emerald-500 transition-colors duration-150">[ LAST ]</a>
+      <a href="?page={{ page_obj.next_page_number }}{% if active_tag_slug %}&tag={{ active_tag_slug }}{% elif active_pillar_slug %}&pillar={{ active_pillar_slug }}{% elif active_subject_slug %}&subject={{ active_subject_slug }}{% endif %}{% if active_sort != "total" %}&sort={{ active_sort }}{% endif %}{% if active_view == "registry" %}&view=registry{% endif %}" class="text-slate-500 dark:text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors">[ NEXT ]</a>
+      <a href="?page={{ page_obj.paginator.num_pages }}{% if active_tag_slug %}&tag={{ active_tag_slug }}{% elif active_pillar_slug %}&pillar={{ active_pillar_slug }}{% elif active_subject_slug %}&subject={{ active_subject_slug }}{% endif %}{% if active_sort != "total" %}&sort={{ active_sort }}{% endif %}{% if active_view == "registry" %}&view=registry{% endif %}" class="text-slate-500 dark:text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors">[ LAST ]</a>
     {% else %}
-      <span class="text-slate-700">[ NEXT ]</span>
-      <span class="text-slate-700">[ LAST ]</span>
+      <span class="text-slate-300 dark:text-slate-700">[ NEXT ]</span>
+      <span class="text-slate-300 dark:text-slate-700">[ LAST ]</span>
     {% endif %}
   </div>
   {% endif %}
 
-  <div class="ingest-panel" id="suggest">
-    <h2>Suggest a Content Creator</h2>
-    <form class="ingest-form" id="ingestForm">
-      <div class="field-group">
-        <label for="id_name">Name</label>
-        <input type="text" name="name" id="id_name" maxlength="255" required>
+  <!-- Ingest / Suggest Creator Panel -->
+  <div class="mt-8 p-5 sm:p-6 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-100/50 dark:bg-slate-900/30 backdrop-blur-sm" id="suggest-creator">
+    <h2 class="text-sm font-bold uppercase tracking-wider text-slate-800 dark:text-slate-200 mb-3">Suggest a Content Creator</h2>
+    <form class="flex flex-wrap gap-3 items-end font-mono" id="ingestForm">
+      <div class="flex flex-col gap-1 min-w-[160px] flex-1">
+        <label for="id_name" class="text-[11px] text-slate-500 dark:text-slate-400">Name</label>
+        <input type="text" name="name" id="id_name" maxlength="255" required class="bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded px-2.5 py-1.5 text-xs focus:outline-none focus:border-emerald-500">
       </div>
-      <div class="field-group">
-        <label for="id_bio">Bio</label>
-        <textarea name="bio" id="id_bio" rows="1"></textarea>
+      <div class="flex flex-col gap-1 min-w-[180px] flex-1">
+        <label for="id_bio" class="text-[11px] text-slate-500 dark:text-slate-400">Bio</label>
+        <textarea name="bio" id="id_bio" rows="1" class="bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded px-2.5 py-1.5 text-xs focus:outline-none focus:border-emerald-500"></textarea>
       </div>
-      <div class="field-group">
-        <label for="id_platform">Platform</label>
-        <select name="platform" id="id_platform">
+      <div class="flex flex-col gap-1 min-w-[140px]">
+        <label for="id_platform" class="text-[11px] text-slate-500 dark:text-slate-400">Platform</label>
+        <select name="platform" id="id_platform" class="bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded px-2.5 py-1.5 text-xs focus:outline-none focus:border-emerald-500">
           {% for p in ingest_form.platform.field.queryset %}
             <option value="{{ p.pk }}">{{ p.label }}</option>
           {% endfor %}
         </select>
       </div>
-      <div class="field-group">
-        <label for="id_url">Profile URL</label>
-        <input type="url" name="url" id="id_url" maxlength="2048" required>
+      <div class="flex flex-col gap-1 min-w-[200px] flex-1">
+        <label for="id_url" class="text-[11px] text-slate-500 dark:text-slate-400">Profile URL</label>
+        <input type="url" name="url" id="id_url" maxlength="2048" required class="bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded px-2.5 py-1.5 text-xs focus:outline-none focus:border-emerald-500">
       </div>
-      <button type="submit" class="btn">Submit</button>
+      <button type="submit" class="bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs px-4 py-2 rounded transition-colors cursor-pointer">Submit</button>
     </form>
-    <div id="ingestFeedback" class="ingest-success hidden"></div>
+    <div id="ingestFeedback" class="hidden text-xs mt-2 font-mono"></div>
   </div>
 
-  <div id="syncToast" class="sync-toast">&#9679; grid synchronized</div>
+  <div id="syncToast" class="fixed bottom-6 right-6 px-4 py-2 bg-slate-900 text-emerald-400 border border-emerald-500/50 rounded-lg shadow-xl font-mono text-xs opacity-0 pointer-events-none transition-opacity duration-200 z-50">&#9679; grid synchronized</div>
 {% endblock %}
 
-{% block extra_script %}
+{% block extra_js %}
 <script src="{% static 'js/registry_filter.js' %}"></script>
 <script src="{% static 'js/registry_reorder.js' %}"></script>
 <script>
   (function() {
-    var csrfToken = '{{ csrf_token }}';
+    var csrfToken = "{{ csrf_token }}";
     var isAuth = {{ is_authenticated|lower }};
     var isRegistryView = {% if active_view == "registry" %}true{% else %}false{% endif %};
-    var activeLocality = '{{ active_footprint }}';
+    var activeLocality = "{{ active_footprint }}";
 
     function showToast(msg) {
-      var t = document.getElementById('syncToast');
+      var t = document.getElementById("syncToast");
+      if (!t) return;
       t.textContent = msg;
-      t.classList.add('show');
-      setTimeout(function() { t.classList.remove('show'); }, 2200);
+      t.classList.add("show");
+      setTimeout(function() { t.classList.remove("show"); }, 2200);
     }
 
     function flashRow(row) {
       if (!row) return;
-      row.classList.remove('flash-row');
+      row.classList.remove("flash-row");
       void row.offsetWidth;
-      row.classList.add('flash-row');
+      row.classList.add("flash-row");
     }
 
     if (isRegistryView && isAuth) {
@@ -609,138 +373,136 @@
 
     function fetchSignature(creatorId, priority) {
       var payload = {
-        type: 'clar_attestation_request',
+        type: "clar_attestation_request",
         creator_id: creatorId,
-        priority: priority !== undefined && priority !== null ? priority : '',
+        priority: priority !== undefined && priority !== null ? priority : "",
         locality: activeLocality,
-        app: 'iyou_clar'
+        app: "iyou_clar"
       };
       var ctrl = new AbortController();
       setTimeout(function() { ctrl.abort(); }, 500);
-      return fetch('wss://home.iyou.me:9001/', {
-        method: 'POST',
-        mode: 'no-cors',
+      return fetch("wss://home.iyou.me:9001/", {
+        method: "POST",
+        mode: "no-cors",
         signal: ctrl.signal,
-        headers: { 'Content-Type': 'application/json' },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload)
       })
       .then(function() {
-        return { signature: '', pubkey: '' };
+        return { signature: "", pubkey: "" };
       })
       .catch(function() {
-        return { signature: '', pubkey: '' };
+        return { signature: "", pubkey: "" };
       });
     }
 
     /* ---- Drawer Toggle ---- */
-    document.querySelectorAll('.drawer-toggle, .drawer-trigger').forEach(function(el) {
-      el.addEventListener('click', function(e) {
+    document.querySelectorAll(".drawer-toggle, .drawer-trigger").forEach(function(el) {
+      el.addEventListener("click", function(e) {
         e.stopPropagation();
         var targetId = this.dataset.drawerTarget;
         var drawer = document.getElementById(targetId);
-        var toggleIcon = document.querySelector('.drawer-toggle[data-drawer-target="' + targetId + '"]');
+        var toggleIcon = document.querySelector(".drawer-toggle[data-drawer-target='" + targetId + "']");
         if (drawer) {
-          if (drawer.classList.contains('hidden')) {
-            drawer.classList.remove('hidden');
-            if (toggleIcon) toggleIcon.textContent = '▼';
+          if (drawer.classList.contains("hidden")) {
+            drawer.classList.remove("hidden");
+            if (toggleIcon) toggleIcon.textContent = "▼";
           } else {
-            drawer.classList.add('hidden');
-            if (toggleIcon) toggleIcon.textContent = '▶';
+            drawer.classList.add("hidden");
+            if (toggleIcon) toggleIcon.textContent = "▶";
           }
         }
       });
     });
 
     /* ---- Instant Nostr Claim Handler ---- */
-    document.querySelectorAll('.nostr-claim-btn').forEach(function(btn) {
-      btn.addEventListener('click', function(e) {
+    document.querySelectorAll(".nostr-claim-btn").forEach(function(btn) {
+      btn.addEventListener("click", function(e) {
         e.preventDefault();
         e.stopPropagation();
         var cid = this.dataset.creatorId;
         var btnEl = this;
 
-        fetch('/creator/' + cid + '/claim/', {
-          method: 'POST',
-          headers: { 'X-CSRFToken': csrfToken }
+        fetch("/creator/" + cid + "/claim/", {
+          method: "POST",
+          headers: { "X-CSRFToken": csrfToken }
         })
         .then(function(r) { return r.json(); })
         .then(function(claimData) {
           if (!claimData.valid) {
-            showToast('\u26a0 ' + (claimData.error || 'Claim unavailable'));
+            showToast("\u26a0 " + (claimData.error || "Claim unavailable"));
             return;
           }
           var challengeToken = claimData.verification_token;
 
-          // Request Schnorr signature from loopback or prompt
-          var privKeyPrompt = prompt('Enter your 32-byte Nostr Private Key Hex (or leave blank to request loopback daemon):');
+          var privKeyPrompt = prompt("Enter your 32-byte Nostr Private Key Hex (or leave blank to request loopback daemon):");
           if (privKeyPrompt && privKeyPrompt.trim()) {
-            // Send to verify endpoint with challenge
-            fetch('/creator/' + cid + '/claim/nostr/', {
-              method: 'POST',
+            fetch("/creator/" + cid + "/claim/nostr/", {
+              method: "POST",
               headers: {
-                'Content-Type': 'application/json',
-                'X-CSRFToken': csrfToken
+                "Content-Type": "application/json",
+                "X-CSRFToken": csrfToken
               },
               body: JSON.stringify({
                 pubkey: privKeyPrompt.trim(),
-                signature: 'manual',
+                signature: "manual",
                 challenge: challengeToken
               })
             })
             .then(function(r) { return r.json(); })
             .then(function(res) {
               if (res.valid) {
-                showToast('\u25cf listing claimed via Nostr DID');
-                var container = btnEl.closest('.claim-badge-container');
+                showToast("\u25cf listing claimed via Nostr DID");
+                var container = btnEl.closest(".claim-badge-container");
                 if (container) {
-                  container.innerHTML = '<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-xs">' +
-                    '<span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>' +
-                    'Attested DID: <span class="text-slate-200 font-semibold">' + res.claimed_by + '</span></span>';
+                  container.innerHTML = "<span class='inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-emerald-100 dark:bg-emerald-500/10 border border-emerald-300 dark:border-emerald-500/30 text-emerald-800 dark:text-emerald-400 text-xs'>" +
+                    "<span class='w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse'></span>" +
+                    "Attested DID: <span class='text-slate-900 dark:text-slate-200 font-semibold'>" + res.claimed_by + "</span></span>";
                 }
               } else {
-                showToast('\u26a0 ' + (res.error || 'Nostr verification failed'));
+                showToast("\u26a0 " + (res.error || "Nostr verification failed"));
               }
             });
           } else {
-            showToast('\u25cf verification token copied: ' + challengeToken);
+            showToast("\u25cf verification token copied: " + challengeToken);
           }
         })
         .catch(function() {
-          showToast('\u26a0 Claim request error');
+          showToast("\u26a0 Claim request error");
         });
       });
     });
 
     /* ---- Tag Attestation Handler ---- */
     function attachAttestationListener(btn) {
-      btn.addEventListener('click', function(e) {
+      btn.addEventListener("click", function(e) {
         e.preventDefault();
         e.stopPropagation();
         if (!isAuth) return;
 
         var cid = this.dataset.creatorId;
         var tslug = this.dataset.tagSlug;
-        var countSpan = this.querySelector('.attest-count');
+        var countSpan = this.querySelector(".attest-count");
         var selfBtn = this;
 
-        fetch('/creator/' + cid + '/tag/' + tslug + '/attest/', {
-          method: 'POST',
+        fetch("/creator/" + cid + "/tag/" + tslug + "/attest/", {
+          method: "POST",
           headers: {
-            'X-CSRFToken': csrfToken
+            "X-CSRFToken": csrfToken
           }
         })
         .then(function(r) { return r.json(); })
         .then(function(data) {
           if (data.valid) {
             if (countSpan) countSpan.textContent = data.attestation_count;
-            if (data.status === 'added') {
-              selfBtn.classList.add('bg-emerald-500/20', 'text-emerald-400', 'border-emerald-500');
-              selfBtn.classList.remove('bg-slate-800', 'text-slate-400');
-              showToast('\u25cf tag #' + tslug + ' attested (' + data.attestation_count + '\u2605)');
+            if (data.status === "added") {
+              selfBtn.classList.add("bg-emerald-500/20", "text-emerald-600", "dark:text-emerald-400", "border-emerald-500");
+              selfBtn.classList.remove("bg-slate-200", "text-slate-600", "dark:bg-slate-800", "dark:text-slate-400");
+              showToast("\u25cf tag #" + tslug + " attested (" + data.attestation_count + "\u2605)");
             } else {
-              selfBtn.classList.remove('bg-emerald-500/20', 'text-emerald-400', 'border-emerald-500');
-              selfBtn.classList.add('bg-slate-800', 'text-slate-400');
-              showToast('\u25cf attestation removed for #' + tslug);
+              selfBtn.classList.remove("bg-emerald-500/20", "text-emerald-600", "dark:text-emerald-400", "border-emerald-500");
+              selfBtn.classList.add("bg-slate-200", "text-slate-600", "dark:bg-slate-800", "dark:text-slate-400");
+              showToast("\u25cf attestation removed for #" + tslug);
             }
           }
         })
@@ -748,74 +510,74 @@
       });
     }
 
-    document.querySelectorAll('.attest-tag-btn').forEach(attachAttestationListener);
+    document.querySelectorAll(".attest-tag-btn").forEach(attachAttestationListener);
 
     /* ---- Quick Attest Select Handler ---- */
-    document.querySelectorAll('.quick-attest-select').forEach(function(sel) {
-      sel.addEventListener('change', function() {
+    document.querySelectorAll(".quick-attest-select").forEach(function(sel) {
+      sel.addEventListener("change", function() {
         var tslug = this.value;
         var cid = this.dataset.creatorId;
         if (!tslug || !cid) return;
 
         var selectEl = this;
-        fetch('/creator/' + cid + '/tag/' + tslug + '/attest/', {
-          method: 'POST',
+        fetch("/creator/" + cid + "/tag/" + tslug + "/attest/", {
+          method: "POST",
           headers: {
-            'X-CSRFToken': csrfToken
+            "X-CSRFToken": csrfToken
           }
         })
         .then(function(r) { return r.json(); })
         .then(function(data) {
           if (data.valid) {
-            showToast('\u25cf attested #' + tslug + ' to creator');
-            var list = selectEl.closest('.creator-tag-list');
-            var existingChip = list ? list.querySelector('[data-tag-slug="' + tslug + '"]') : null;
+            showToast("\u25cf attested #" + tslug + " to creator");
+            var list = selectEl.closest(".creator-tag-list");
+            var existingChip = list ? list.querySelector("[data-tag-slug='" + tslug + "']") : null;
             if (existingChip) {
-              var cnt = existingChip.querySelector('.attest-count');
+              var cnt = existingChip.querySelector(".attest-count");
               if (cnt) cnt.textContent = data.attestation_count;
-              var btn = existingChip.querySelector('.attest-tag-btn');
-              if (btn && data.status === 'added') {
-                btn.classList.add('bg-emerald-500/20', 'text-emerald-400', 'border-emerald-500');
+              var btn = existingChip.querySelector(".attest-tag-btn");
+              if (btn && data.status === "added") {
+                btn.classList.add("bg-emerald-500/20", "text-emerald-600", "dark:text-emerald-400", "border-emerald-500");
               }
             } else if (list) {
-              var newSpan = document.createElement('span');
-              newSpan.className = 'inline-flex items-center gap-1 p-0.5 pr-1 rounded border border-slate-800 bg-slate-900/40 font-mono text-[11px] tag-chip-wrapper';
+              var newSpan = document.createElement("span");
+              newSpan.className = "inline-flex items-center gap-1 p-0.5 pr-1 rounded border border-slate-300 bg-slate-100 dark:border-slate-800 dark:bg-slate-900/40 font-mono text-[11px] tag-chip-wrapper";
               newSpan.dataset.tagSlug = tslug;
-              newSpan.innerHTML = '<a href="?tag=' + tslug + '" class="tag-pill tag-pillar no-underline">#' + tslug + '</a>' +
-                '<button class="attest-tag-btn text-[10px] px-1.5 py-0.5 rounded border border-emerald-500 bg-emerald-500/20 text-emerald-400 cursor-pointer" data-creator-id="' + cid + '" data-tag-slug="' + tslug + '"><span class="attest-count">' + data.attestation_count + '</span>\u2605</button>';
+              newSpan.innerHTML = "<a href='?tag=" + tslug + "' class='inline-block px-1.5 py-0.2 rounded text-[10px] text-emerald-700 dark:text-emerald-400 hover:underline'>#" + tslug + "</a>" +
+                "<button class='attest-tag-btn text-[10px] px-1.5 py-0.5 rounded border border-emerald-500 bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 cursor-pointer' data-creator-id='" + cid + "' data-tag-slug='" + tslug + "'><span class='attest-count'>" + data.attestation_count + "</span>\u2605</button>";
               list.insertBefore(newSpan, selectEl.parentElement);
-              attachAttestationListener(newSpan.querySelector('.attest-tag-btn'));
+              attachAttestationListener(newSpan.querySelector(".attest-tag-btn"));
             }
-            selectEl.value = '';
+            selectEl.value = "";
           }
         })
         .catch(function() {
-          selectEl.value = '';
+          selectEl.value = "";
         });
       });
     });
 
     /* ---- Priority controls (My Registry) ---- */
     if (isAuth && isRegistryView) {
-      document.querySelectorAll('.priority-btn.priority-down, .priority-btn.priority-up').forEach(function(btn) {
-        btn.addEventListener('click', function() {
+      document.querySelectorAll(".priority-btn.priority-down, .priority-btn.priority-up").forEach(function(btn) {
+        btn.addEventListener("click", function() {
           var creatorId = this.dataset.creatorId;
           var delta = parseInt(this.dataset.delta, 10);
-          var badge = document.querySelector('.priority-badge[data-priority-display="' + creatorId + '"]');
+          var badge = document.querySelector(".priority-badge[data-priority-display='" + creatorId + "']");
           var currentPriority = badge ? parseInt(badge.textContent, 10) || 0 : 0;
           var newPriority = Math.max(1, currentPriority + delta);
-          var row = this.closest('tr');
+          var row = this.closest("tr");
 
           fetchSignature(creatorId, newPriority).then(function(crypto) {
             var formData = new FormData();
-            formData.append('priority', newPriority.toString());
-            formData.append('signature', crypto.signature);
-            formData.append('pubkey', crypto.pubkey);
+            formData.append("priority", newPriority.toString());
+            formData.append("signature", crypto.signature);
+            formData.append("pubkey", crypto.pubkey);
 
-            fetch('/toggle/' + creatorId + '/', {
-              method: 'POST',
+            fetch("/toggle/" + creatorId + "/", {
+              method: "POST",
               headers: {
-                'X-CSRFToken': csrfToken
+                "X-CSRFToken": csrfToken
               },
               body: formData
             })
@@ -823,9 +585,9 @@
             .then(function(data) {
               if (data.valid) {
                 if (badge) badge.textContent = newPriority;
-                if (row) row.classList.add('hl-local');
+                if (row) row.classList.add("hl-local");
                 flashRow(row);
-                showToast('\u25cf priority updated to ' + newPriority);
+                showToast("\u25cf priority updated to " + newPriority);
               }
             })
             .catch(function() {});
@@ -836,19 +598,19 @@
 
     /* ---- Authenticated toggle ---- */
     if (isAuth && !isRegistryView) {
-      document.querySelectorAll('.vote-checkbox').forEach(function(cb) {
-        cb.addEventListener('change', function() {
+      document.querySelectorAll(".vote-checkbox").forEach(function(cb) {
+        cb.addEventListener("change", function() {
           var creatorId = this.dataset.creatorId;
           var checked = this.checked;
-          var countSpan = document.querySelector('.vote-count-value[data-creator-id="' + creatorId + '"]');
-          var row = this.closest('tr');
+          var countSpan = document.querySelector(".vote-count-value[data-creator-id='" + creatorId + "']");
+          var row = this.closest("tr");
 
           fetchSignature(creatorId, null).then(function(crypto) {
-            fetch('/toggle/' + creatorId + '/', {
-              method: 'POST',
+            fetch("/toggle/" + creatorId + "/", {
+              method: "POST",
               headers: {
-                'Content-Type': 'application/json',
-                'X-CSRFToken': csrfToken
+                "Content-Type": "application/json",
+                "X-CSRFToken": csrfToken
               },
               body: JSON.stringify({
                 creator_id: creatorId,
@@ -861,12 +623,12 @@
               if (data.valid) {
                 if (countSpan) countSpan.textContent = data.new_total;
                 if (data.checked) {
-                  if (row) row.classList.add('hl-local');
+                  if (row) row.classList.add("hl-local", "bg-emerald-500/10", "dark:bg-emerald-950/20");
                 } else {
-                  if (row) row.classList.remove('hl-local');
+                  if (row) row.classList.remove("hl-local", "bg-emerald-500/10", "dark:bg-emerald-950/20");
                 }
                 flashRow(row);
-                showToast('\u25cf grid synchronized');
+                showToast("\u25cf grid synchronized");
               } else {
                 cb.checked = !checked;
               }
@@ -879,27 +641,27 @@
       });
     } else if (!isAuth) {
       /* ---- Anonymous localStorage ---- */
-      var lsKey = 'clar_my_registry';
-      var localVotes = JSON.parse(localStorage.getItem(lsKey) || '[]');
+      var lsKey = "clar_my_registry";
+      var localVotes = JSON.parse(localStorage.getItem(lsKey) || "[]");
 
-      document.querySelectorAll('.vote-checkbox').forEach(function(cb) {
+      document.querySelectorAll(".vote-checkbox").forEach(function(cb) {
         var creatorId = cb.dataset.creatorId;
         if (localVotes.indexOf(creatorId) !== -1) {
           cb.checked = true;
-          var row = cb.closest('tr');
-          if (row) row.classList.add('hl-local');
+          var row = cb.closest("tr");
+          if (row) row.classList.add("hl-local", "bg-emerald-500/10", "dark:bg-emerald-950/20");
         }
         cb.disabled = false;
-        cb.addEventListener('change', function() {
+        cb.addEventListener("change", function() {
           var cid = this.dataset.creatorId;
-          var row = this.closest('tr');
-          localVotes = JSON.parse(localStorage.getItem(lsKey) || '[]');
+          var row = this.closest("tr");
+          localVotes = JSON.parse(localStorage.getItem(lsKey) || "[]");
           if (this.checked) {
             if (localVotes.indexOf(cid) === -1) localVotes.push(cid);
-            if (row) row.classList.add('hl-local');
+            if (row) row.classList.add("hl-local", "bg-emerald-500/10", "dark:bg-emerald-950/20");
           } else {
             localVotes = localVotes.filter(function(v) { return v !== cid; });
-            if (row) row.classList.remove('hl-local');
+            if (row) row.classList.remove("hl-local", "bg-emerald-500/10", "dark:bg-emerald-950/20");
           }
           localStorage.setItem(lsKey, JSON.stringify(localVotes));
           flashRow(row);
@@ -907,110 +669,42 @@
       });
     }
 
-    /* ---- Export Nostr Kind 30024 & JSON ---- */
-    var exportNostrBtn = document.getElementById('exportNostrBtn');
-    if (exportNostrBtn) {
-      exportNostrBtn.addEventListener('click', function(e) {
-        e.preventDefault();
-        fetch('/export/?format=nostr_30024', {
-          method: 'GET',
-          headers: { 'X-CSRFToken': csrfToken }
-        })
-        .then(function(r) { return r.json(); })
-        .then(function(data) {
-          var blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-          var a = document.createElement('a');
-          a.href = URL.createObjectURL(blob);
-          a.download = 'iyou_clar_registry_kind30024.json';
-          document.body.appendChild(a);
-          a.click();
-          document.body.removeChild(a);
-          URL.revokeObjectURL(a.href);
-          showToast('\u25cf Kind 30024 event exported');
-        })
-        .catch(function() {
-          showToast('\u26a0 export failed');
-        });
-      });
-    }
-
-    var exportBtn = document.getElementById('exportConfigBtn');
-    if (exportBtn) {
-      exportBtn.addEventListener('click', function(e) {
-        e.preventDefault();
-        if (isAuth) {
-          fetch('/export/', {
-            method: 'GET',
-            headers: {
-              'X-CSRFToken': csrfToken
-            }
-          })
-          .then(function(r) { return r.json(); })
-          .then(function(data) {
-            var blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-            var a = document.createElement('a');
-            a.href = URL.createObjectURL(blob);
-            a.download = 'iyou_clar_registry_backup.json';
-            document.body.appendChild(a);
-            a.click();
-            document.body.removeChild(a);
-            URL.revokeObjectURL(a.href);
-            showToast('\u25cf registry exported');
-          })
-          .catch(function() {
-            showToast('\u25cf export failed');
-          });
-        } else {
-          var ids = JSON.parse(localStorage.getItem('clar_my_registry') || '[]');
-          var payload = JSON.stringify({ registry: ids, exported_at: new Date().toISOString(), app: 'iyou_clar' }, null, 2);
-          var blob = new Blob([payload], { type: 'application/json' });
-          var a = document.createElement('a');
-          a.href = URL.createObjectURL(blob);
-          a.download = 'iyou_clar_registry_backup.json';
-          document.body.appendChild(a);
-          a.click();
-          document.body.removeChild(a);
-          URL.revokeObjectURL(a.href);
-        }
-      });
-    }
-
     /* ---- Ingest form ---- */
-    var ingestForm = document.getElementById('ingestForm');
-    var ingestFeedback = document.getElementById('ingestFeedback');
+    var ingestForm = document.getElementById("ingestForm");
+    var ingestFeedback = document.getElementById("ingestFeedback");
     if (ingestForm) {
-      ingestForm.addEventListener('submit', function(e) {
+      ingestForm.addEventListener("submit", function(e) {
         e.preventDefault();
         var fd = new FormData(ingestForm);
-        fetch('/ingest/', {
-          method: 'POST',
+        fetch("/ingest/", {
+          method: "POST",
           headers: {
-            'X-CSRFToken': csrfToken
+            "X-CSRFToken": csrfToken
           },
           body: fd
         })
         .then(function(r) { return r.json().then(function(d) { return { status: r.status, data: d }; }); })
         .then(function(res) {
           if (res.data.valid) {
-            ingestFeedback.textContent = 'Creator "' + res.data.name + '" submitted (pending review).';
-            ingestFeedback.className = 'ingest-success';
-            ingestFeedback.classList.remove('hidden');
+            ingestFeedback.textContent = "Creator \"" + res.data.name + "\" submitted (pending review).";
+            ingestFeedback.className = "text-xs mt-2 font-mono text-emerald-600 dark:text-emerald-400";
+            ingestFeedback.classList.remove("hidden");
             ingestForm.reset();
-            setTimeout(function() { ingestFeedback.classList.add('hidden'); }, 4000);
+            setTimeout(function() { ingestFeedback.classList.add("hidden"); }, 4000);
           } else {
             var msgs = [];
             for (var field in res.data.errors) {
-              msgs.push(field + ': ' + res.data.errors[field].join(', '));
+              msgs.push(field + ": " + res.data.errors[field].join(", "));
             }
-            ingestFeedback.textContent = msgs.join('; ');
-            ingestFeedback.className = 'ingest-error';
-            ingestFeedback.classList.remove('hidden');
+            ingestFeedback.textContent = msgs.join("; ");
+            ingestFeedback.className = "text-xs mt-2 font-mono text-red-600 dark:text-red-400";
+            ingestFeedback.classList.remove("hidden");
           }
         })
         .catch(function() {
-          ingestFeedback.textContent = 'Network error. Please try again.';
-          ingestFeedback.className = 'ingest-error';
-          ingestFeedback.classList.remove('hidden');
+          ingestFeedback.textContent = "Network error. Please try again.";
+          ingestFeedback.className = "text-xs mt-2 font-mono text-red-600 dark:text-red-400";
+          ingestFeedback.classList.remove("hidden");
         });
       });
     }

@@ -8,7 +8,7 @@
  *   free text (matches name, bio, handles, urls)
  */
 function initRegistryFilter() {
-  var searchInput = document.getElementById('searchFilter');
+  var searchInput = document.getElementById('registry-search-input') || document.getElementById('searchFilter');
   if (!searchInput) return;
 
   var noMatchesRow = document.getElementById('noMatchesRow');

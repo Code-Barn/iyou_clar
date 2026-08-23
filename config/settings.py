@@ -6,23 +6,42 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 
 env = environ.Env(
     DJANGO_DEBUG=(bool, False),
+    DEBUG=(bool, False),
     DJANGO_SECRET_KEY=(str, ""),
+    SECRET_KEY=(str, ""),
     CLAR_DATABASE_URL=(str, f"sqlite:///{BASE_DIR / 'db.sqlite3'}"),
-    CLAR_ALLOWED_HOSTS=(str, "localhost,127.0.0.1"),
+    DATABASE_URL=(str, f"sqlite:///{BASE_DIR / 'db.sqlite3'}"),
+    CLAR_ALLOWED_HOSTS=(str, ".clar.iyou.me,clar.iyou.me,127.0.0.1,localhost"),
+    ALLOWED_HOSTS=(str, ".clar.iyou.me,clar.iyou.me,127.0.0.1,localhost"),
     CLAR_BASE_DOMAIN=(str, "clar.iyou.me"),
     OIDC_RP_CLIENT_ID=(str, "iyou-clar-satellite-client"),
-    OIDC_OP_AUTHORIZATION_ENDPOINT=(str, "http://localhost:8001/openid/authorize"),
-    OIDC_OP_TOKEN_ENDPOINT=(str, "http://localhost:8001/openid/token"),
-    OIDC_OP_USER_ENDPOINT=(str, "http://localhost:8001/openid/userinfo"),
-    OIDC_OP_JWKS_ENDPOINT=(str, "http://localhost:8001/openid/jwks"),
+    OIDC_OP_AUTHORIZATION_ENDPOINT=(str, "https://iyou.me/openid/authorize/"),
+    OIDC_OP_TOKEN_ENDPOINT=(str, "https://iyou.me/openid/token/"),
+    OIDC_OP_USER_ENDPOINT=(str, "https://iyou.me/openid/userinfo/"),
+    OIDC_OP_JWKS_ENDPOINT=(str, "https://iyou.me/openid/jwks/"),
+    OIDC_RP_CALLBACK_URL=(str, "https://clar.iyou.me/oidc/callback/"),
+    IDP_BASE_PUBLIC_URL=(str, "https://iyou.me"),
+    IDP_HOME_WS_URL=(str, "wss://home.iyou.me:9001/"),
+    SECURE_PROXY_SSL_HEADER=(str, "HTTP_X_FORWARDED_PROTO,https"),
+    USE_X_FORWARDED_HOST=(bool, True),
 )
 
 environ.Env.read_env(BASE_DIR / ".env")
 
-SECRET_KEY = env("DJANGO_SECRET_KEY")
-DEBUG = env("DJANGO_DEBUG")
-ALLOWED_HOSTS = env("CLAR_ALLOWED_HOSTS").split(",")
-CLAR_BASE_DOMAIN = env("CLAR_BASE_DOMAIN")
+SECRET_KEY = env.str("SECRET_KEY", default=env.str("DJANGO_SECRET_KEY", default=""))
+if not SECRET_KEY:
+    SECRET_KEY = env.str("DJANGO_SECRET_KEY", default="insecure-clar-dev-key")
+
+DEBUG = env.bool("DEBUG", default=env.bool("DJANGO_DEBUG", default=False))
+
+_allowed = env.str("CLAR_ALLOWED_HOSTS", default="") or env.str(
+    "ALLOWED_HOSTS", default=".clar.iyou.me,clar.iyou.me,127.0.0.1,localhost"
+)
+ALLOWED_HOSTS = [h.strip() for h in _allowed.split(",") if h.strip()]
+
+CLAR_BASE_DOMAIN = env.str("CLAR_BASE_DOMAIN", default="clar.iyou.me")
+IDP_BASE_PUBLIC_URL = env.str("IDP_BASE_PUBLIC_URL", default="https://iyou.me")
+IDP_HOME_WS_URL = env.str("IDP_HOME_WS_URL", default="wss://home.iyou.me:9001/")
 
 INSTALLED_APPS = [
     "django.contrib.admin",
@@ -47,8 +66,14 @@ MIDDLEWARE = [
     "apps.core.middleware.EcosystemLocalityMiddleware",
 ]
 
-SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
-USE_X_FORWARDED_HOST = True
+_proxy_ssl = env.str("SECURE_PROXY_SSL_HEADER", default="HTTP_X_FORWARDED_PROTO,https")
+if _proxy_ssl and "," in _proxy_ssl:
+    _parts = _proxy_ssl.split(",", 1)
+    SECURE_PROXY_SSL_HEADER = (_parts[0].strip(), _parts[1].strip())
+else:
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+
+USE_X_FORWARDED_HOST = env.bool("USE_X_FORWARDED_HOST", default=True)
 
 ROOT_URLCONF = "config.urls"
 
