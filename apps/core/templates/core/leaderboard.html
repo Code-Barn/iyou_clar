@@ -339,33 +339,122 @@
   </div>
   {% endif %}
 
-  <!-- Ingest / Suggest Creator Panel -->
-  <div class="mt-8 p-5 sm:p-6 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-100/50 dark:bg-slate-900/30 backdrop-blur-sm" id="suggest-creator">
-    <h2 class="text-sm font-bold uppercase tracking-wider text-slate-800 dark:text-slate-200 mb-3">Suggest a Content Creator</h2>
-    <form class="flex flex-wrap gap-3 items-end font-mono" id="ingestForm">
-      <div class="flex flex-col gap-1 min-w-[160px] flex-1">
-        <label for="id_name" class="text-[11px] text-slate-500 dark:text-slate-400">Name</label>
-        <input type="text" name="name" id="id_name" maxlength="255" required class="bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded px-2.5 py-1.5 text-xs focus:outline-none focus:border-emerald-500">
+  <!-- Smart Creator Scout & Ingest Hub (Milestones 6C & 6D) -->
+  <div class="mt-8 p-5 sm:p-6 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-100/50 dark:bg-slate-900/30 backdrop-blur-sm" id="smart-scout">
+    <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+      <div>
+        <h2 class="text-sm font-bold uppercase tracking-wider text-slate-800 dark:text-slate-200 flex items-center gap-2">
+          <span>⚡ Smart Creator Scout</span>
+          <span class="text-[10px] px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-400 border border-emerald-300 dark:border-emerald-500/30 font-mono">
+            AI-Assisted Harvester
+          </span>
+        </h2>
+        <p class="text-xs text-slate-500 dark:text-slate-400 font-mono mt-0.5">
+          Deterministic link discovery, SSRF-safe resolution & grounded deduplication gate
+        </p>
       </div>
-      <div class="flex flex-col gap-1 min-w-[180px] flex-1">
-        <label for="id_bio" class="text-[11px] text-slate-500 dark:text-slate-400">Bio</label>
-        <textarea name="bio" id="id_bio" rows="1" class="bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded px-2.5 py-1.5 text-xs focus:outline-none focus:border-emerald-500"></textarea>
+
+      <!-- Mode Selector Tabs -->
+      <div class="flex items-center gap-1.5 font-mono text-xs">
+        <button type="button" class="scout-tab-btn px-2.5 py-1 rounded transition-colors bg-emerald-500 text-white font-bold dark:bg-emerald-500/20 dark:text-emerald-400 dark:border dark:border-emerald-500/40 cursor-pointer" data-tab-target="paneSingle">
+          ⚡ Single Scout
+        </button>
+        <button type="button" class="scout-tab-btn px-2.5 py-1 rounded transition-colors bg-slate-200/70 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border border-slate-300/80 dark:border-slate-700 cursor-pointer" data-tab-target="paneBatch">
+          📋 Batch 50
+        </button>
+        <button type="button" class="scout-tab-btn px-2.5 py-1 rounded transition-colors bg-slate-200/70 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border border-slate-300/80 dark:border-slate-700 cursor-pointer" data-tab-target="paneManual">
+          ✍️ Manual Entry
+        </button>
       </div>
-      <div class="flex flex-col gap-1 min-w-[140px]">
-        <label for="id_platform" class="text-[11px] text-slate-500 dark:text-slate-400">Platform</label>
-        <select name="platform" id="id_platform" class="bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded px-2.5 py-1.5 text-xs focus:outline-none focus:border-emerald-500">
-          {% for p in ingest_form.platform.field.queryset %}
-            <option value="{{ p.pk }}">{{ p.label }}</option>
-          {% endfor %}
-        </select>
+    </div>
+
+    <!-- Tab 1: Single Scout Pane -->
+    <div id="paneSingle" class="scout-tab-pane font-mono">
+      <form id="scoutSingleForm" class="flex flex-wrap gap-3 items-end">
+        <div class="flex-1 min-w-[280px]">
+          <label for="scoutSingleInput" class="block text-[11px] text-slate-500 dark:text-slate-400 mb-1">
+            Creator Name + Context, or Seed URL (Linktree, Beacons, Bandcamp, YouTube, Spotify...)
+          </label>
+          <input type="text"
+                 id="scoutSingleInput"
+                 required
+                 placeholder="e.g. oopsyseason uk  or  https://linktr.ee/oopsyseason"
+                 class="w-full bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded px-3 py-2 text-xs focus:outline-none focus:border-emerald-500">
+        </div>
+        <button type="submit"
+                class="bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs px-4 py-2 rounded transition-colors cursor-pointer inline-flex items-center gap-1.5 h-[34px]">
+          <span>⚡ Scout Candidate</span>
+        </button>
+      </form>
+      <div id="scoutSingleStatus" class="hidden text-xs mt-2 font-mono"></div>
+    </div>
+
+    <!-- Tab 2: Batch 50 Scout Pane -->
+    <div id="paneBatch" class="scout-tab-pane font-mono hidden space-y-2">
+      <form id="scoutBatchForm">
+        <div class="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 mb-1">
+          <span>Enter up to 50 creators or seed URLs (one per line)</span>
+          <span id="scoutBatchCounter" class="font-bold">0 / 50 items</span>
+        </div>
+        <textarea id="scoutBatchInput"
+                  rows="4"
+                  placeholder="oopsyseason | uk bass https://linktr.ee/oopsyseason&#10;3Blue1Brown | math animation&#10;Nisennenmondai&#10;https://modularsound.bandcamp.com"
+                  class="w-full bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded p-2.5 text-xs focus:outline-none focus:border-emerald-500 font-mono"></textarea>
+        <div class="flex items-center justify-between mt-2">
+          <span class="text-[10px] text-slate-400">Lines parsed automatically · SSRF safe & deduplicated</span>
+          <button type="submit"
+                  id="scoutBatchSubmit"
+                  class="bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs px-4 py-2 rounded transition-colors cursor-pointer inline-flex items-center gap-1.5">
+            <span>⚡ Scout Batch Queue</span>
+          </button>
+        </div>
+      </form>
+      <div id="scoutBatchStatus" class="hidden text-xs mt-2 font-mono"></div>
+    </div>
+
+    <!-- Tab 3: Manual Entry Pane (Preserved) -->
+    <div id="paneManual" class="scout-tab-pane font-mono hidden">
+      <form class="flex flex-wrap gap-3 items-end" id="ingestForm">
+        <div class="flex flex-col gap-1 min-w-[160px] flex-1">
+          <label for="id_name" class="text-[11px] text-slate-500 dark:text-slate-400">Name</label>
+          <input type="text" name="name" id="id_name" maxlength="255" required class="bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded px-2.5 py-1.5 text-xs focus:outline-none focus:border-emerald-500">
+        </div>
+        <div class="flex flex-col gap-1 min-w-[180px] flex-1">
+          <label for="id_bio" class="text-[11px] text-slate-500 dark:text-slate-400">Bio</label>
+          <textarea name="bio" id="id_bio" rows="1" class="bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded px-2.5 py-1.5 text-xs focus:outline-none focus:border-emerald-500"></textarea>
+        </div>
+        <div class="flex flex-col gap-1 min-w-[140px]">
+          <label for="id_platform" class="text-[11px] text-slate-500 dark:text-slate-400">Platform</label>
+          <select name="platform" id="id_platform" class="bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded px-2.5 py-1.5 text-xs focus:outline-none focus:border-emerald-500">
+            {% for p in ingest_form.platform.field.queryset %}
+              <option value="{{ p.pk }}">{{ p.label }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="flex flex-col gap-1 min-w-[200px] flex-1">
+          <label for="id_url" class="text-[11px] text-slate-500 dark:text-slate-400">Profile URL</label>
+          <input type="url" name="url" id="id_url" maxlength="2048" required class="bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded px-2.5 py-1.5 text-xs focus:outline-none focus:border-emerald-500">
+        </div>
+        <button type="submit" class="bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs px-4 py-2 rounded transition-colors cursor-pointer">Submit</button>
+      </form>
+      <div id="ingestFeedback" class="hidden text-xs mt-2 font-mono"></div>
+    </div>
+
+    <!-- Staged Dossier Review Section -->
+    <div id="scoutResults" class="hidden mt-6 pt-5 border-t border-slate-200 dark:border-slate-800 space-y-4 font-mono">
+      <div class="flex items-center justify-between">
+        <h3 class="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
+          <span>Staged Creator Candidates For Review</span>
+        </h3>
+        <button type="button"
+                id="scoutCommitBtn"
+                class="px-4 py-1.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs transition-colors cursor-pointer shadow-sm">
+          ✓ Confirm & Add to My Registry
+        </button>
       </div>
-      <div class="flex flex-col gap-1 min-w-[200px] flex-1">
-        <label for="id_url" class="text-[11px] text-slate-500 dark:text-slate-400">Profile URL</label>
-        <input type="url" name="url" id="id_url" maxlength="2048" required class="bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded px-2.5 py-1.5 text-xs focus:outline-none focus:border-emerald-500">
-      </div>
-      <button type="submit" class="bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs px-4 py-2 rounded transition-colors cursor-pointer">Submit</button>
-    </form>
-    <div id="ingestFeedback" class="hidden text-xs mt-2 font-mono"></div>
+      <div id="scoutResultsList" class="space-y-3"></div>
+      <div id="scoutCommitFeedback" class="hidden text-xs text-rose-500 font-mono"></div>
+    </div>
   </div>
 
   <div id="syncToast" class="fixed bottom-6 right-6 px-4 py-2 bg-slate-900 text-emerald-400 border border-emerald-500/50 rounded-lg shadow-xl font-mono text-xs opacity-0 pointer-events-none transition-opacity duration-200 z-50">&#9679; grid synchronized</div>
@@ -374,6 +463,7 @@
 {% block extra_js %}
 <script src="{% static 'js/registry_filter.js' %}"></script>
 <script src="{% static 'js/registry_reorder.js' %}"></script>
+<script src="{% static 'js/smart_scout.js' %}"></script>
 <script>
   (function() {
     var csrfToken = "{{ csrf_token }}";
@@ -398,6 +488,10 @@
 
     if (isRegistryView && isAuth) {
       initRegistryReorder(csrfToken, showToast, flashRow);
+    }
+
+    if (isAuth && typeof initSmartScout === "function") {
+      initSmartScout(csrfToken, showToast);
     }
 
     function fetchSignature(creatorId, priority) {

@@ -43,6 +43,11 @@ CLAR_BASE_DOMAIN = env.str("CLAR_BASE_DOMAIN", default="clar.iyou.me")
 IDP_BASE_PUBLIC_URL = env.str("IDP_BASE_PUBLIC_URL", default="https://iyou.me")
 IDP_HOME_WS_URL = env.str("IDP_HOME_WS_URL", default="wss://home.iyou.me:9001/")
 
+# Smart Creator Scout (Grounded LLM Extractor)
+SCOUT_LLM_BASE_URL = env.str("SCOUT_LLM_BASE_URL", default="")
+SCOUT_LLM_API_KEY = env.str("SCOUT_LLM_API_KEY", default="")
+SCOUT_LLM_MODEL = env.str("SCOUT_LLM_MODEL", default="gpt-4o-mini")
+
 INSTALLED_APPS = [
     "django.contrib.admin",
     "django.contrib.auth",

@@ -1,3 +1,4 @@
+import concurrent.futures
 import json
 from urllib.parse import parse_qs, urlparse
 
@@ -6,24 +7,26 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.paginator import Paginator
 from django.db import transaction
-from django.db.models import Count, ExpressionWrapper, F, FloatField, Func, Q, Value
+from django.db.models import Count, ExpressionWrapper, F, FloatField, Func, Max, Q, Value
 from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404
 from django.views import View
 from django.views.generic import FormView, TemplateView
 
 from .crypto import verify_attestation_signature
-from .forms import CreatorSuggestionForm
+from .forms import CreatorSuggestionForm, extract_handle_display
 from .media_embeds import get_creator_preview
 from .models import (
     Creator,
     CreatorTagAttestation,
     CuratorVote,
     SocialLink,
+    SocialPlatform,
     SubjectCategory,
     SubjectTag,
 )
 from .nostr import decode_npub
+from .scout import scout_creator_candidate
 from .scraper import verify_token_in_profile
 
 UserModel = get_user_model()
@@ -877,4 +880,202 @@ class CreatorManifestView(View):
             },
         }
         return JsonResponse(manifest)
+
+
+class ScoutPreviewView(View):
+    def post(self, request):
+        if not request.user.is_authenticated:
+            return JsonResponse({"error": "Authentication required."}, status=401)
+
+        try:
+            body = json.loads(request.body)
+        except Exception:
+            return JsonResponse({"error": "Invalid JSON payload."}, status=400)
+
+        queries = body.get("queries")
+        if not queries or not isinstance(queries, list):
+            return JsonResponse(
+                {"error": "Queries list must contain between 1 and 50 items."},
+                status=400,
+            )
+
+        clean_queries = [str(q).strip() for q in queries if str(q).strip()]
+        if not clean_queries or len(clean_queries) > 50:
+            return JsonResponse(
+                {"error": "Queries list must contain between 1 and 50 items."},
+                status=400,
+            )
+
+        max_workers = min(5, len(clean_queries))
+        with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as executor:
+            results = list(executor.map(scout_creator_candidate, clean_queries))
+
+        return JsonResponse({
+            "valid": True,
+            "results": results,
+            "candidates": results,
+        })
+
+
+class ScoutCommitView(View):
+    def post(self, request):
+        if not request.user.is_authenticated:
+            return JsonResponse({"error": "Authentication required."}, status=401)
+
+        try:
+            body = json.loads(request.body)
+        except Exception:
+            return JsonResponse({"error": "Invalid JSON payload."}, status=400)
+
+        items = body.get("items")
+        if items is None:
+            items = body.get("candidates")
+        if not isinstance(items, list) or not items:
+            return JsonResponse({"error": "Items list is required."}, status=400)
+
+        locality = getattr(request, "locality", {})
+        country = locality.get("country")
+        state = locality.get("state")
+        loc = locality.get("locality")
+
+        created_count = 0
+        enriched_count = 0
+        voted_count = 0
+        links_created = 0
+
+        with transaction.atomic():
+            for item in items:
+                name = (item.get("name") or "").strip()
+                if not name:
+                    continue
+
+                existing_creator_id = item.get("existing_creator_id")
+                creator = None
+                if existing_creator_id:
+                    creator = Creator.objects.filter(pk=existing_creator_id).first()
+                if not creator:
+                    creator = Creator.objects.filter(name__iexact=name).first()
+
+                if creator:
+                    enriched_count += 1
+                    update_fields = []
+                    if not creator.bio and item.get("bio"):
+                        creator.bio = item["bio"].strip()
+                        update_fields.append("bio")
+                    if not creator.avatar_url and item.get("avatar_url"):
+                        creator.avatar_url = item["avatar_url"].strip()
+                        update_fields.append("avatar_url")
+                    if update_fields:
+                        creator.save(update_fields=update_fields)
+                else:
+                    creator = Creator.objects.create(
+                        name=name,
+                        bio=(item.get("bio") or "").strip(),
+                        avatar_url=(item.get("avatar_url") or "").strip(),
+                    )
+                    created_count += 1
+
+                # Process Links
+                links = item.get("links", [])
+                has_primary = creator.social_links.filter(is_primary=True).exists()
+                for link_data in links:
+                    if not link_data.get("selected", True):
+                        continue
+                    raw_url = (link_data.get("url") or "").strip()
+                    if not raw_url:
+                        continue
+                    platform_slug = (
+                        link_data.get("platform_slug")
+                        or link_data.get("platform")
+                        or "custom_web"
+                    )
+                    platform = SocialPlatform.objects.filter(slug=platform_slug).first()
+                    if not platform:
+                        platform, _ = SocialPlatform.objects.get_or_create(
+                            slug="custom_web",
+                            defaults={"label": "Web", "icon_slug": "web"},
+                        )
+
+                    is_primary = link_data.get("is_primary", False) or not has_primary
+                    if is_primary:
+                        has_primary = True
+
+                    handle = link_data.get("handle_display") or extract_handle_display(
+                        platform, raw_url
+                    )
+
+                    _, link_created = SocialLink.objects.get_or_create(
+                        creator=creator,
+                        platform=platform,
+                        url=raw_url,
+                        defaults={
+                            "handle_display": handle,
+                            "is_primary": is_primary,
+                        },
+                    )
+                    if link_created:
+                        links_created += 1
+
+                # Process Taxonomy (Pillar & Tags)
+                pillar_slug = (item.get("pillar") or "").strip().lower()
+                pillar_obj = None
+                if pillar_slug:
+                    pillar_obj, _ = SubjectTag.objects.get_or_create(
+                        slug=pillar_slug,
+                        defaults={"label": pillar_slug.title(), "tier": "PILLAR"},
+                    )
+                    creator.tags.add(pillar_obj)
+                    CreatorTagAttestation.objects.get_or_create(
+                        creator=creator, tag=pillar_obj, user=request.user
+                    )
+
+                for t_slug in item.get("tags", []):
+                    clean_t = str(t_slug).strip().lower()
+                    if not clean_t or clean_t == pillar_slug:
+                        continue
+                    tag_obj, _ = SubjectTag.objects.get_or_create(
+                        slug=clean_t,
+                        defaults={
+                            "label": clean_t.replace("-", " ").title(),
+                            "tier": "NICHE",
+                            "parent": pillar_obj,
+                        },
+                    )
+                    creator.tags.add(tag_obj)
+                    CreatorTagAttestation.objects.get_or_create(
+                        creator=creator, tag=tag_obj, user=request.user
+                    )
+
+                # Process Curator Vote
+                if item.get("add_to_registry", True):
+                    max_priority = (
+                        CuratorVote.objects.filter(user=request.user).aggregate(
+                            m=Max("priority")
+                        )["m"]
+                        or 0
+                    )
+                    _, created = CuratorVote.objects.get_or_create(
+                        user=request.user,
+                        creator=creator,
+                        defaults={
+                            "priority": max_priority + 1,
+                            "vote_country": country,
+                            "vote_state": state,
+                            "vote_locality": loc,
+                        },
+                    )
+                    if created:
+                        voted_count += 1
+
+        return JsonResponse(
+            {
+                "valid": True,
+                "created_count": created_count,
+                "enriched_count": enriched_count,
+                "voted_count": voted_count,
+                "creators_created": created_count,
+                "links_created": links_created,
+                "votes_created": voted_count,
+            }
+        )
 

@@ -1435,6 +1435,547 @@ class MediaEmbedsHelperTest(TestCase):
         )
 
 
+class HarvesterSSRFAndParsingTest(TestCase):
+    def test_ssrf_rejects_private_and_loopback_ips(self):
+        from .harvester import UnsafeTargetError, validate_public_url
+
+        with self.assertRaises(UnsafeTargetError):
+            validate_public_url("http://127.0.0.1:8000/test")
+
+        with self.assertRaises(UnsafeTargetError):
+            validate_public_url("http://localhost:8000/")
+
+        with self.assertRaises(UnsafeTargetError):
+            validate_public_url("http://10.0.0.1/admin")
+
+        with self.assertRaises(UnsafeTargetError):
+            validate_public_url("http://192.168.1.100/status")
+
+        with self.assertRaises(UnsafeTargetError):
+            validate_public_url("http://169.254.169.254/latest/meta-data/")
+
+        with self.assertRaises(UnsafeTargetError):
+            validate_public_url("http://[::1]/")
+
+        with self.assertRaises(UnsafeTargetError):
+            validate_public_url("ftp://example.com/file")
+
+    @unittest.mock.patch("socket.getaddrinfo")
+    def test_validate_public_url_allows_public_ip(self, mock_getaddrinfo):
+        import socket
+
+        from .harvester import validate_public_url
+
+        # Mock public IP 93.184.216.34 (example.com)
+        mock_getaddrinfo.return_value = [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))
+        ]
+        url = "https://example.com/artist"
+        self.assertEqual(validate_public_url(url), url)
+
+    def test_clean_tracking_params(self):
+        from .harvester import clean_tracking_params
+
+        url = (
+            "https://open.spotify.com/artist/12345"
+            "?si=abcdef123&utm_source=linktree&utm_medium=bio&foo=bar"
+        )
+        cleaned = clean_tracking_params(url)
+        self.assertNotIn("si=", cleaned)
+        self.assertNotIn("utm_source=", cleaned)
+        self.assertNotIn("utm_medium=", cleaned)
+        self.assertIn("foo=bar", cleaned)
+
+    def test_detect_platform_slug(self):
+        from .harvester import detect_platform_slug
+
+        self.assertEqual(detect_platform_slug("https://youtube.com/@channel"), "youtube")
+        self.assertEqual(detect_platform_slug("https://youtu.be/12345"), "youtube")
+        self.assertEqual(detect_platform_slug("https://open.spotify.com/artist/123"), "spotify")
+        self.assertEqual(detect_platform_slug("https://artist.bandcamp.com"), "bandcamp")
+        self.assertEqual(detect_platform_slug("https://soundcloud.com/artist"), "soundcloud")
+        self.assertEqual(detect_platform_slug("https://x.com/creator"), "x_twitter")
+        self.assertEqual(detect_platform_slug("https://twitter.com/creator"), "x_twitter")
+        self.assertEqual(detect_platform_slug("https://creator.substack.com"), "substack")
+        self.assertEqual(detect_platform_slug("https://github.com/developer"), "github")
+        self.assertEqual(detect_platform_slug("https://rumble.com/c/creator"), "rumble")
+        self.assertEqual(detect_platform_slug("https://odysee.com/@creator"), "odysee")
+        self.assertEqual(detect_platform_slug("https://t.me/channel"), "telegram")
+        self.assertEqual(detect_platform_slug("https://personal-blog.org"), "custom_web")
+
+    def test_extract_links_from_webpage(self):
+        from .harvester import extract_links_from_webpage
+
+        mock_html = """
+        <!DOCTYPE html>
+        <html>
+        <head>
+          <title>Apex Sound - Official Links</title>
+          <meta property="og:title" content="Apex Sound" />
+          <meta property="og:description" content="Electronic producer and sound designer" />
+          <meta property="og:image" content="https://example.com/avatar.jpg" />
+          <link rel="me" href="https://youtube.com/@apexsound" />
+          <script type="application/ld+json">
+          {
+            "@context": "https://schema.org",
+            "@type": "MusicGroup",
+            "name": "Apex Sound",
+            "sameAs": [
+              "https://soundcloud.com/apexsound",
+              "https://x.com/apexsound"
+            ]
+          }
+          </script>
+        </head>
+        <body>
+          <a href="https://apexsound.bandcamp.com">Bandcamp</a>
+          <a href="https://open.spotify.com/artist/99999?si=tracking123">Spotify</a>
+        </body>
+        </html>
+        """
+        data = extract_links_from_webpage("https://linktr.ee/apexsound", mock_html)
+        self.assertEqual(data["title"], "Apex Sound")
+        self.assertEqual(data["description"], "Electronic producer and sound designer")
+        self.assertEqual(data["avatar_url"], "https://example.com/avatar.jpg")
+
+        from .harvester import normalize_harvested_links
+
+        all_urls = data["links"] + data["rel_me_links"] + data["same_as_links"]
+        normalized = normalize_harvested_links(all_urls)
+        urls = [lnk["url"] for lnk in normalized]
+        self.assertTrue(any("youtube.com/@apexsound" in u for u in urls))
+        self.assertTrue(any("soundcloud.com/apexsound" in u for u in urls))
+        self.assertTrue(any("x.com/apexsound" in u for u in urls))
+        self.assertTrue(any("apexsound.bandcamp.com" in u for u in urls))
+        self.assertTrue(any("open.spotify.com/artist/99999" in u for u in urls))
+
+        # Check tracking parameters stripped on spotify link
+        spotify_entry = next(lnk for lnk in normalized if lnk["platform_slug"] == "spotify")
+        self.assertNotIn("si=", spotify_entry["url"])
+
+    @unittest.mock.patch("apps.core.harvester.safe_fetch_url")
+    def test_resolve_odesli_links(self, mock_fetch):
+        from .harvester import resolve_odesli_links
+
+        mock_fetch.return_value = (
+            "https://api.song.link/...",
+            json.dumps({
+                "linksByPlatform": {
+                    "youtube": {"url": "https://youtube.com/watch?v=mock123"},
+                    "spotify": {"url": "https://open.spotify.com/track/mock456"},
+                    "soundcloud": {"url": "https://soundcloud.com/mock/track"},
+                }
+            }),
+            {},
+        )
+        links = resolve_odesli_links("https://open.spotify.com/track/mock456")
+        self.assertEqual(len(links), 3)
+        self.assertTrue(any("youtube.com" in u for u in links))
+        self.assertTrue(any("spotify.com" in u for u in links))
+        self.assertTrue(any("soundcloud.com" in u for u in links))
+
+    @unittest.mock.patch("apps.core.harvester.safe_fetch_url")
+    def test_search_musicbrainz_artist(self, mock_fetch):
+        from .harvester import search_musicbrainz_artist
+
+        def side_effect(url, **kwargs):
+            if "/artist/?query=" in url:
+                return (
+                    url,
+                    json.dumps({
+                        "artists": [
+                            {"id": "mbid-123", "name": "Test Artist"}
+                        ]
+                    }),
+                    {},
+                )
+            elif "/artist/mbid-123" in url:
+                return (
+                    url,
+                    json.dumps({
+                        "name": "Test Artist",
+                        "relations": [
+                            {
+                                "type": "bandcamp",
+                                "url": {"resource": "https://testartist.bandcamp.com"},
+                            },
+                            {
+                                "type": "official homepage",
+                                "url": {"resource": "https://testartist.com"},
+                            },
+                        ],
+                    }),
+                    {},
+                )
+            return (url, "{}", {})
+
+        mock_fetch.side_effect = side_effect
+        data = search_musicbrainz_artist("Test Artist")
+        self.assertEqual(data["name"], "Test Artist")
+        self.assertEqual(len(data["links"]), 2)
+
+
+class GroundedScoutAntiHallucinationTest(TestCase):
+    def setUp(self):
+        SocialPlatform.objects.get_or_create(
+            slug="youtube",
+            defaults={"name": "YouTube", "icon_slug": "youtube", "base_url": "https://youtube.com"},
+        )
+        SocialPlatform.objects.get_or_create(
+            slug="bandcamp",
+            defaults={
+                "name": "Bandcamp",
+                "icon_slug": "bandcamp",
+                "base_url": "https://bandcamp.com",
+            },
+        )
+        SubjectTag.objects.get_or_create(
+            slug="music", defaults={"label": "Music", "tier": "PILLAR"}
+        )
+
+    @unittest.mock.patch("apps.core.scout.harvest")
+    @unittest.mock.patch("apps.core.scout.call_llm_extractor")
+    def test_zero_hallucination_validation_gate(self, mock_llm, mock_harvest):
+        from .scout import scout_creator_candidate
+
+        # Real links discovered deterministically
+        mock_harvest.return_value = {
+            "query": "Real Band",
+            "candidate_name": "Real Band",
+            "candidate_bio": "Original bio from webpage",
+            "candidate_avatar": "https://example.com/pic.jpg",
+            "links": [
+                {
+                    "url": "https://youtube.com/@realband",
+                    "canonical_url": "https://youtube.com/@realband",
+                    "platform_slug": "youtube",
+                    "handle_display": "@realband",
+                    "is_primary": True,
+                },
+                {
+                    "url": "https://realband.bandcamp.com",
+                    "canonical_url": "https://realband.bandcamp.com",
+                    "platform_slug": "bandcamp",
+                    "handle_display": "realband",
+                    "is_primary": False,
+                },
+            ],
+        }
+
+        # Simulated hallucinating LLM returning a fabricated link
+        mock_llm.return_value = {
+            "name": "Real Band Official",
+            "bio": "Extracted bio",
+            "pillar": "music",
+            "tags": ["rock", "indie"],
+            "selected_urls": [
+                "https://youtube.com/@realband",
+                "https://hallucinated-scam.com/fake-link",  # Fabricated!
+            ],
+        }
+
+        candidate = scout_creator_candidate("Real Band")
+
+        urls = [lnk["url"] for lnk in candidate["links"]]
+        # Invariant: Never allow an unharvested link to pass the gate
+        self.assertNotIn("https://hallucinated-scam.com/fake-link", urls)
+        self.assertIn("https://youtube.com/@realband", urls)
+        self.assertIn("https://realband.bandcamp.com", urls)
+        self.assertEqual(candidate["name"], "Real Band Official")
+        self.assertEqual(candidate["pillar"], "music")
+        self.assertEqual(candidate["tags"], ["rock", "indie"])
+
+    @unittest.mock.patch("apps.core.scout.harvest")
+    @unittest.mock.patch("apps.core.scout.call_llm_extractor")
+    def test_deterministic_fallback_when_llm_unavailable(self, mock_llm, mock_harvest):
+        from .scout import scout_creator_candidate
+
+        mock_llm.return_value = None
+        mock_harvest.return_value = {
+            "query": "Solo Dev",
+            "is_url": False,
+            "title": "Solo Dev | Linktree",
+            "description": "Building open source tools",
+            "avatar_url": "",
+            "snippets": [],
+            "links": [
+                {
+                    "url": "https://github.com/solodev",
+                    "canonical_url": "https://github.com/solodev",
+                    "platform_slug": "github",
+                    "handle_display": "solodev",
+                    "is_primary": True,
+                }
+            ],
+        }
+
+        candidate = scout_creator_candidate("Solo Dev")
+        self.assertEqual(candidate["name"], "Solo Dev")
+        self.assertEqual(candidate["bio"], "Building open source tools")
+        self.assertEqual(len(candidate["links"]), 1)
+        self.assertTrue(candidate["links"][0]["selected"])
+
+    def test_scout_detects_existing_creator_enrichment(self):
+        from .scout import scout_creator_candidate
+
+        creator = Creator.objects.create(name="Existing Band")
+        plat, _ = SocialPlatform.objects.get_or_create(
+            slug="youtube", defaults={"name": "YouTube"}
+        )
+        SocialLink.objects.create(
+            creator=creator,
+            platform=plat,
+            url="https://youtube.com/@existingband",
+            handle_display="@existingband",
+        )
+
+        with (
+            unittest.mock.patch("apps.core.scout.harvest") as mock_harvest,
+            unittest.mock.patch("apps.core.scout.call_llm_extractor") as mock_llm,
+        ):
+            mock_llm.return_value = None
+            mock_harvest.return_value = {
+                "query": "Existing Band",
+                "candidate_name": "Existing Band",
+                "candidate_bio": "",
+                "candidate_avatar": "",
+                "links": [
+                    {
+                        "url": "https://youtube.com/@existingband",
+                        "canonical_url": "https://youtube.com/@existingband",
+                        "platform_slug": "youtube",
+                        "handle_display": "@existingband",
+                        "is_primary": False,
+                    },
+                    {
+                        "url": "https://existingband.bandcamp.com",
+                        "canonical_url": "https://existingband.bandcamp.com",
+                        "platform_slug": "bandcamp",
+                        "handle_display": "existingband",
+                        "is_primary": False,
+                    },
+                ],
+            }
+
+            candidate = scout_creator_candidate("Existing Band")
+            self.assertTrue(candidate["is_enrichment"])
+            self.assertEqual(candidate["existing_creator_id"], str(creator.pk))
+            yt_link = next(lnk for lnk in candidate["links"] if lnk["platform_slug"] == "youtube")
+            bc_link = next(lnk for lnk in candidate["links"] if lnk["platform_slug"] == "bandcamp")
+            self.assertTrue(yt_link["already_linked"])
+            self.assertFalse(bc_link["already_linked"])
+
+
+class ScoutPreviewAndBatchCommitViewTest(TestCase):
+    def setUp(self):
+        self.user = UserModel.objects.create_user("scout_curator")
+        self.plat_yt, _ = SocialPlatform.objects.get_or_create(
+            slug="youtube",
+            defaults={"name": "YouTube", "icon_slug": "youtube", "base_url": "https://youtube.com"},
+        )
+        self.plat_bc, _ = SocialPlatform.objects.get_or_create(
+            slug="bandcamp",
+            defaults={
+                "name": "Bandcamp",
+                "icon_slug": "bandcamp",
+                "base_url": "https://bandcamp.com",
+            },
+        )
+        SubjectTag.objects.get_or_create(
+            slug="music", defaults={"label": "Music", "tier": "PILLAR"}
+        )
+
+    def test_preview_requires_auth(self):
+        resp = self.client.post(
+            reverse("core:scout_preview"),
+            data=json.dumps({"queries": ["test"]}),
+            content_type="application/json",
+        )
+        self.assertEqual(resp.status_code, 401)
+
+    def test_preview_validates_queries_count(self):
+        self.client.force_login(self.user)
+        # Empty
+        resp = self.client.post(
+            reverse("core:scout_preview"),
+            data=json.dumps({"queries": []}),
+            content_type="application/json",
+        )
+        self.assertEqual(resp.status_code, 400)
+        # > 50
+        resp51 = self.client.post(
+            reverse("core:scout_preview"),
+            data=json.dumps({"queries": [f"query_{i}" for i in range(51)]}),
+            content_type="application/json",
+        )
+        self.assertEqual(resp51.status_code, 400)
+
+    @unittest.mock.patch("apps.core.views.scout_creator_candidate")
+    def test_preview_successful_batch(self, mock_scout):
+        self.client.force_login(self.user)
+        mock_scout.side_effect = lambda q: {
+            "query": q,
+            "name": f"Name for {q}",
+            "bio": "Bio",
+            "avatar_url": "",
+            "pillar": "music",
+            "tags": ["ambient"],
+            "is_enrichment": False,
+            "existing_creator_id": None,
+            "links": [
+                {
+                    "url": f"https://youtube.com/@{q}",
+                    "platform_slug": "youtube",
+                    "handle_display": f"@{q}",
+                    "selected": True,
+                    "already_linked": False,
+                }
+            ],
+        }
+        resp = self.client.post(
+            reverse("core:scout_preview"),
+            data=json.dumps({"queries": ["ambient_artist", "techno_artist"]}),
+            content_type="application/json",
+        )
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertTrue(data["valid"])
+        self.assertEqual(len(data["candidates"]), 2)
+        self.assertEqual(data["candidates"][0]["name"], "Name for ambient_artist")
+
+    def test_commit_requires_auth(self):
+        resp = self.client.post(
+            reverse("core:scout_commit"),
+            data=json.dumps({"candidates": []}),
+            content_type="application/json",
+        )
+        self.assertEqual(resp.status_code, 401)
+
+    def test_commit_rejects_empty_candidates(self):
+        self.client.force_login(self.user)
+        resp = self.client.post(
+            reverse("core:scout_commit"),
+            data=json.dumps({"candidates": []}),
+            content_type="application/json",
+        )
+        self.assertEqual(resp.status_code, 400)
+
+    def test_commit_creates_new_creator_and_records_vote(self):
+        self.client.force_login(self.user)
+        payload = {
+            "candidates": [
+                {
+                    "name": "Nova Waves",
+                    "bio": "Electronic dreams",
+                    "avatar_url": "https://example.com/nova.jpg",
+                    "pillar": "music",
+                    "tags": ["synthwave", "ambient"],
+                    "links": [
+                        {
+                            "url": "https://youtube.com/@novawaves",
+                            "platform_slug": "youtube",
+                            "handle_display": "@novawaves",
+                            "selected": True,
+                        },
+                        {
+                            "url": "https://novawaves.bandcamp.com",
+                            "platform_slug": "bandcamp",
+                            "handle_display": "novawaves",
+                            "selected": False,  # unselected, should not be created
+                        },
+                    ],
+                }
+            ]
+        }
+        resp = self.client.post(
+            reverse("core:scout_commit"),
+            data=json.dumps(payload),
+            content_type="application/json",
+        )
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertTrue(data["valid"])
+        self.assertEqual(data["creators_created"], 1)
+        self.assertEqual(data["links_created"], 1)
+        self.assertEqual(data["votes_created"], 1)
+
+        creator = Creator.objects.get(name="Nova Waves")
+        self.assertEqual(creator.bio, "Electronic dreams")
+        self.assertEqual(creator.avatar_url, "https://example.com/nova.jpg")
+        self.assertEqual(creator.social_links.count(), 1)
+        self.assertEqual(creator.social_links.first().platform.slug, "youtube")
+
+        # Check tags
+        tag_slugs = set(creator.tags.values_list("slug", flat=True))
+        self.assertIn("music", tag_slugs)
+        self.assertIn("synthwave", tag_slugs)
+        self.assertIn("ambient", tag_slugs)
+
+        # Check tag attestation
+        self.assertEqual(
+            CreatorTagAttestation.objects.filter(user=self.user, creator=creator).count(),
+            3,
+        )
+
+        # Check curator vote
+        vote = CuratorVote.objects.get(user=self.user, creator=creator)
+        self.assertEqual(vote.priority, 1)
+
+    def test_commit_enriches_existing_creator_without_duplication(self):
+        self.client.force_login(self.user)
+        existing = Creator.objects.create(name="Original Creator", bio="Original bio")
+        SocialLink.objects.create(
+            creator=existing,
+            platform=self.plat_yt,
+            url="https://youtube.com/@original",
+            handle_display="@original",
+        )
+
+        payload = {
+            "candidates": [
+                {
+                    "existing_creator_id": str(existing.pk),
+                    "name": "Original Creator",
+                    "bio": "Updated bio",
+                    "avatar_url": "https://example.com/new_avatar.jpg",
+                    "pillar": "music",
+                    "tags": ["folk"],
+                    "links": [
+                        {
+                            "url": "https://youtube.com/@original",
+                            "platform_slug": "youtube",
+                            "handle_display": "@original",
+                            "selected": True,
+                        },
+                        {
+                            "url": "https://original.bandcamp.com",
+                            "platform_slug": "bandcamp",
+                            "handle_display": "original",
+                            "selected": True,
+                        },
+                    ],
+                }
+            ]
+        }
+        resp = self.client.post(
+            reverse("core:scout_commit"),
+            data=json.dumps(payload),
+            content_type="application/json",
+        )
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertTrue(data["valid"])
+        self.assertEqual(data["creators_created"], 0)
+        self.assertEqual(data["links_created"], 1)
+
+        self.assertEqual(Creator.objects.filter(name="Original Creator").count(), 1)
+        existing.refresh_from_db()
+        self.assertEqual(existing.avatar_url, "https://example.com/new_avatar.jpg")
+        self.assertEqual(existing.social_links.count(), 2)
+        self.assertTrue(CuratorVote.objects.filter(user=self.user, creator=existing).exists())
+
+
+
 
 
 

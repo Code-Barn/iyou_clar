@@ -118,7 +118,42 @@ When a curator submits a vote on a regional domain, `vote_country`, `vote_state`
 
 ---
 
-## 6. HTTP Endpoint Inventory
+## 6. Smart Creator Scout (AI-Assisted Link & Tag Harvester)
+
+The Smart Creator Scout (`apps/core/harvester.py` & `apps/core/scout.py`) automates creator onboarding and deduplicated enrichment while preserving strict grounding:
+
+```mermaid
+flowchart TD
+    Input[Seed URL or Creator Query] --> Harvester[Deterministic Harvester]
+    Harvester -->|DNS/IP Filter| SSRFCheck{SSRF Guard}
+    SSRFCheck -->|Blocked IP| Error[Reject Target]
+    SSRFCheck -->|Public IP| Fetch[Safe HTTP Fetch]
+    Fetch --> HTMLParse[HTML Parser: Meta, rel=me, JSON-LD sameAs]
+    Fetch --> MusicBrainz[MusicBrainz Artist API]
+    Fetch --> Odesli[Odesli / Songlink Music API]
+    HTMLParse & MusicBrainz & Odesli --> HarvestedPool[(Harvested Candidate URLs)]
+    HarvestedPool --> LLMExtractor[Grounded LLM Extractor]
+    LLMExtractor --> AntiHallucinationGate{Anti-Hallucination Gate}
+    AntiHallucinationGate -->|Prune Unharvested URLs| StagedReview[Staged Review Drawer]
+    StagedReview --> Deduplication[Duplicate & Enrichment Detector]
+    Deduplication --> AtomicCommit[Atomic Commit & Curator Vote]
+```
+
+1. **Deterministic SSRF-Safe Harvester (`apps/core/harvester.py`)**:
+   - `validate_public_url` resolves DNS and blocks loopback, private (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`), link-local (`169.254.0.0/16`), CGNAT, and multicast IPs.
+   - 3.0s timeout, max 3 redirects (with re-validation on every hop), and a 512KB body cap.
+   - Strips tracking query parameters (`utm_*`, `si`, `fbclid`, `feature`).
+2. **Grounded LLM Extractor & Hard Anti-Hallucination Gate (`apps/core/scout.py`)**:
+   - Optional pluggable LLM via `SCOUT_LLM_BASE_URL`, `SCOUT_LLM_API_KEY`, and `SCOUT_LLM_MODEL`.
+   - Hard validator gate prunes any LLM-suggested URL not present in the harvested set.
+   - Deterministic fallback runs if the LLM is unconfigured, unreachable, or times out.
+3. **Staged Review & Duplicate Enrichment**:
+   - Matches candidate URLs against existing `SocialLink` and `Creator` rows.
+   - For existing creators, marks newly found links for enrichment (`uq_social_link_per_creator`) rather than creating duplicate profiles.
+
+---
+
+## 7. HTTP Endpoint Inventory
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
@@ -127,6 +162,8 @@ When a curator submits a vote on a regional domain, `vote_country`, `vote_state`
 | `GET` | `/u/<did>/` | Anonymous | Shareable public curator roster permalink by sovereign DID |
 | `GET` | `/api/v1/creators/<id>/manifest.json` | Anonymous | Canonical Creator Manifest API (`OMNI-CREATOR-SPEC-V1`) |
 | `GET` | `/api/v1/creators/by-handle/@<handle>/manifest.json` | Anonymous | Canonical Creator Manifest API by handle |
+| `POST` | `/api/v1/scout/preview/` | Authenticated | Harvest and scout candidate creators (batch of 1-50) |
+| `POST` | `/api/v1/scout/commit/` | Authenticated | Atomically save staged creators, links, tags & votes |
 | `POST` | `/toggle/<uuid:creator_id>/` | Authenticated | Cast or update curator vote with priority/signature |
 | `POST` | `/registry/reorder/` | Authenticated | Batch reorder curator registry priorities (1..N) |
 | `POST` | `/creator/<uuid:creator_id>/tag/<slug:tag_slug>/attest/` | Authenticated | Toggle curator tag attestation with consensus logic |
@@ -139,7 +176,7 @@ When a curator submits a vote on a regional domain, `vote_country`, `vote_state`
 
 ---
 
-## 7. Test Suite Matrix & Verification Commands
+## 8. Test Suite Matrix & Verification Commands
 
 ### Running Unit & Integration Tests
 ```bash

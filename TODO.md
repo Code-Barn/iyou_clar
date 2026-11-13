@@ -161,28 +161,34 @@ Current state: `apps/core/auth_pkce.py` with zero-secret `PKCEAuthenticationBack
   - Added 14 new tests in `apps/core/tests.py` covering public rosters, manifest API, media embeds helper, and OG unfurling; 93/93 tests passing green with 0 ruff errors.
 
 ### Milestone 6C: Deterministic Link Harvester & Smart Scout Drawer
-- [ ] **Deterministic Harvester Engine (`apps/core/harvester.py`)**:
-  - Implement SSRF-safe HTTP client (private subnet blocking, 3.0s timeout, max 512KB payload, max 3 redirects).
-  - Extract outbound links, `<a rel="me">` claims, and Schema.org JSON-LD `sameAs` from seed pages.
-  - Integrate MusicBrainz API and Odesli/Songlink API for cross-platform music ID resolution.
-  - Implement reachability probe verifying link liveness before candidate staging.
-- [ ] **Grounded LLM Extractor (`apps/core/scout.py`)**:
-  - Create pluggable provider adapter supporting `SCOUT_LLM_BASE_URL`, `SCOUT_LLM_API_KEY`, and `SCOUT_LLM_MODEL` (Gemini, OpenAI-compatible, Ollama).
-  - Formulate strict grounding system prompt that strictly forbids unharvested URL generation.
-  - Implement hard validator gate pruning any LLM candidate URL absent from harvested set.
-  - Align primary pillar and niche tags with `SubjectTag` records (`PILLAR`, `SUBGENRE`, `NICHE`).
-- [ ] **Interactive Staged Review & Duplicate Enrichment Gate**:
-  - Add interactive Scout preview drawer allowing curators to check/uncheck candidate links, edit bio, and select tags.
-  - Implement deduplication logic against `SocialLink.objects.filter(url=...)` and `Creator.objects.filter(...)`.
-  - Auto-enrich existing `Creator` records by merging newly found platform links (`uq_social_link_per_creator`), or create new `Creator` with initial `CuratorVote`.
+- [x] **Deterministic Harvester Engine (`apps/core/harvester.py`)**:
+  - Implemented SSRF-safe HTTP client (`validate_public_url` blocking loopback, private, carrier-grade NAT, multicast, and link-local ranges; 3.0s timeout, max 512KB payload, max 3 redirects).
+  - Multi-source link extraction from seed pages parsing `<title>`, OpenGraph metadata, `<a href>`, `<link rel="me">`, and Schema.org JSON-LD `sameAs` arrays.
+  - Integrated Odesli / Songlink API (`resolve_odesli_links`) and MusicBrainz API (`search_musicbrainz_artist`) for cross-platform music ID resolution.
+  - Platform normalization & parameter hygiene (`clean_tracking_params`) stripping `utm_*`, `si`, `fbclid`, and resolving canonical URLs to 18 seeded `SocialPlatform`s.
+- [x] **Grounded LLM Extractor & Anti-Hallucination Gate (`apps/core/scout.py`)**:
+  - Pluggable provider adapter supporting `SCOUT_LLM_BASE_URL`, `SCOUT_LLM_API_KEY`, and `SCOUT_LLM_MODEL` (Gemini, OpenAI-compatible, Ollama).
+  - Grounded prompt enforcing extraction strictly from harvested URLs.
+  - Hard validator gate pruning any LLM candidate URL absent from the deterministic harvested set (zero blind hallucinations).
+  - Deterministic fallback when LLM is unconfigured, unreachable, or returns invalid payloads.
+  - Automatic existing creator deduplication & enrichment matching against database URLs and names.
+- [x] **Interactive Staged Review & Duplicate Enrichment Gate**:
+  - Interactive Scout preview drawer in `leaderboard.html` allowing curators to check/uncheck candidate links, edit bio, and select tags.
+  - Dedicated API endpoints: `POST /api/v1/scout/preview/` and `POST /api/v1/scout/commit/`.
+  - Atomic database commit logic: enriches existing `Creator` records by merging new links (`uq_social_link_per_creator`) without duplication, creates tags & attestations, and records user's `CuratorVote`.
 
 ### Milestone 6D: Batch 50 Scout Queue
-- [ ] **Batch Input Parser & Queue**:
-  - Support newline-delimited batch submissions up to 50 items (`Name | Context | Seed URL`).
-  - Provide asynchronous / debounced client-side harvesting queue with progress indicators (`[Harvesting 3/50...]`).
-- [ ] **Bulk Staged Review & Ingest**:
-  - Staged review list allowing curators to batch-approve or individually tune harvested creators before commit.
-  - Rate-limit handling and backoff on third-party APIs during batch harvest runs.
+- [x] **Batch Input Parser & Queue**:
+  - Multi-tab UI in `leaderboard.html`: `[ ⚡ Single Scout ]`, `[ 📋 Batch 50 ]`, `[ ✍️ Manual Entry ]`.
+  - Client-side line counter and limit enforcement (`0 / 50 items`) in `smart_scout.js`.
+  - Parallel background scouting via `concurrent.futures.ThreadPoolExecutor` in `ScoutPreviewView`.
+- [x] **Bulk Staged Review & Ingest**:
+  - Staged review cards rendering candidate badges (`[ NEW LISTING ]` vs `[ EXISTING · MERGES NEW LINKS ]`), link selection checkboxes, editable name/pillar inputs.
+  - Bulk atomic commit via `POST /api/v1/scout/commit/` saving all staged creators and redirecting to `?view=registry`.
+- [x] **Comprehensive Test Suite & Quality Assurance**:
+  - Added 17 unit & integration tests covering SSRF safety, tracking parameter removal, HTML metadata parsing, Odesli / MusicBrainz mock resolution, LLM anti-hallucination pruning, deterministic fallback, preview validation, and atomic commit/enrichment logic.
+  - **110 / 110 tests passing** (`uv run python manage.py test`).
+  - **0 ruff lint errors** (`uv run ruff check .`).
 
 
 

@@ -54,5 +54,16 @@ urlpatterns = [
         "api/v1/creators/by-handle/<str:handle>/manifest.json",
         views.CreatorManifestView.as_view(),
     ),
+    # Smart Creator Scout (Milestones 6C & 6D)
+    path(
+        "api/v1/scout/preview/",
+        views.ScoutPreviewView.as_view(),
+        name="scout_preview",
+    ),
+    path(
+        "api/v1/scout/commit/",
+        views.ScoutCommitView.as_view(),
+        name="scout_commit",
+    ),
 ]
 
