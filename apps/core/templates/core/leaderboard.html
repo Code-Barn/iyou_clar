@@ -46,6 +46,16 @@
          class="px-2.5 py-1 rounded transition-colors {% if active_sort == "dominance" %}bg-emerald-500 text-white font-bold dark:bg-emerald-500/20 dark:text-emerald-400 dark:border dark:border-emerald-500/40{% else %}bg-slate-200/70 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border border-slate-300/80 dark:border-slate-700{% endif %}">
         dominance
       </a>
+
+      {% if active_view == "registry" and is_authenticated %}
+        <button id="copyRosterBtn"
+                type="button"
+                class="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 transition-colors ml-2 cursor-pointer font-bold"
+                data-handle="{{ request.user.username }}"
+                title="Copy shareable link to your public curator roster">
+          <span>🔗 Copy Public Roster Link</span>
+        </button>
+      {% endif %}
     </div>
   </div>
 
@@ -77,6 +87,9 @@
           data-creator-platforms="{% for l in c.social_links %}{{ l.platform__slug }} {{ l.platform__label }} {% endfor %}"
           data-creator-handles="{% for l in c.social_links %}{{ l.handle_display }} {% endfor %}"
           data-creator-geo="{{ active_footprint }}"
+          data-num-ones="{{ c.num_one_placements }}"
+          data-total-regional="{{ c.total_regional_votes }}"
+          data-prev-priority="{{ c.priority|default:forloop.counter }}"
           class="creator-row transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/40 {% if c.checked %}hl-local bg-emerald-500/10 dark:bg-emerald-950/20{% endif %}"
         >
           <td class="rank-num px-3 py-3 text-slate-500 dark:text-slate-400">
@@ -86,6 +99,7 @@
           {% if active_view == "registry" and is_authenticated %}
           <td class="priority-cell px-3 py-3 text-center">
             <div class="inline-flex items-center gap-1">
+              <span class="drag-handle cursor-grab active:cursor-grabbing text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 select-none mr-0.5" title="Drag to reorder">⋮⋮</span>
               <button class="priority-btn row-move-btn px-1.5 py-0.5 rounded border border-slate-300 dark:border-slate-700 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 hover:text-emerald-500 dark:hover:text-emerald-400 text-xs transition-colors" data-dir="up" title="Move Up">▲</button>
               <button class="priority-btn priority-down px-1.5 py-0.5 rounded border border-slate-300 dark:border-slate-700 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 hover:text-emerald-500 dark:hover:text-emerald-400 text-xs transition-colors" data-creator-id="{{ c.id }}" data-delta="-1" title="decrease priority">−</button>
               <span class="priority-badge inline-block min-w-[1.5rem] text-center font-bold text-emerald-600 dark:text-emerald-400" data-priority-display="{{ c.id }}">{{ c.priority|default:"—" }}</span>
@@ -270,6 +284,21 @@
                   {% endif %}
                 </div>
               </div>
+
+              <!-- Lazy Media Preview Slot -->
+              {% if c.preview %}
+                <div class="media-preview-box mt-3 p-3 rounded border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60 font-mono">
+                  <div class="flex items-center justify-between">
+                    <span class="text-[10px] uppercase font-semibold text-slate-500 dark:text-slate-400">Media Preview // {{ c.preview.label }}</span>
+                    <button type="button"
+                            class="load-preview-btn px-2.5 py-1 rounded bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-xs font-mono text-emerald-600 dark:text-emerald-400 border border-slate-300 dark:border-slate-700 transition cursor-pointer"
+                            data-embed-url="{{ c.preview.embed_url }}">
+                      ▶ Load Sample Preview
+                    </button>
+                  </div>
+                  <div class="preview-container hidden mt-2"></div>
+                </div>
+              {% endif %}
             </div>
           </td>
         </tr>
@@ -708,6 +737,41 @@
         });
       });
     }
+    /* ---- Copy Public Roster Link ---- */
+    var copyRosterBtn = document.getElementById("copyRosterBtn");
+    if (copyRosterBtn) {
+      copyRosterBtn.addEventListener("click", function() {
+        var handle = this.dataset.handle;
+        if (!handle) return;
+        var cleanHandle = handle.replace(/^@/, "");
+        var searchParams = window.location.search;
+        var rosterUrl = window.location.origin + "/@" + encodeURIComponent(cleanHandle) + "/" + searchParams;
+        navigator.clipboard.writeText(rosterUrl).then(function() {
+          showToast("\u25cf copied public roster link to clipboard");
+        });
+      });
+    }
+
+    /* ---- Lazy-Loaded Media Previews ---- */
+    document.querySelectorAll(".load-preview-btn").forEach(function(btn) {
+      btn.addEventListener("click", function(e) {
+        e.stopPropagation();
+        var embedUrl = this.dataset.embedUrl;
+        var box = this.closest(".media-preview-box");
+        var container = box ? box.querySelector(".preview-container") : null;
+        if (!container || !embedUrl) return;
+
+        if (container.classList.contains("hidden")) {
+          container.innerHTML = '<iframe src="' + embedUrl + '" width="100%" height="200" frameborder="0" loading="lazy" referrerpolicy="no-referrer" sandbox="allow-scripts allow-same-origin allow-presentation" class="rounded border border-slate-300 dark:border-slate-800 shadow-sm"></iframe>';
+          container.classList.remove("hidden");
+          this.textContent = "\u2715 Close Preview";
+        } else {
+          container.innerHTML = "";
+          container.classList.add("hidden");
+          this.textContent = "\u25b6 Load Sample Preview";
+        }
+      });
+    });
   })();
 </script>
 {% endblock %}

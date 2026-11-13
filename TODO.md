@@ -134,29 +134,31 @@ Current state: `apps/core/auth_pkce.py` with zero-secret `PKCEAuthenticationBack
 *Governed by [`docs/SMART_SCOUT_AND_PHASE6_SPEC.md`](docs/SMART_SCOUT_AND_PHASE6_SPEC.md)*
 
 ### Milestone 6A: Priority Sequencer & Nostr 30024 Export
-- [ ] **Baseline Template Path Alignment**:
-  - Configure `TEMPLATES[0]["DIRS"] = [BASE_DIR / "templates"]` in `config/settings.py` so canonical `templates/includes/_persona_enclave.html` is resolved, returning test suite to 100% green (79/79 passing).
-- [ ] **Priority Sequencer Controls (`?view=registry`)**:
-  - Verify drag-and-drop handles and accessible `[ ▲ ]` / `[ ▼ ]` controls in `leaderboard.html`.
-  - Ensure priority normalization updates `CuratorVote.priority` (`1..N`) via atomic transaction `POST /registry/reorder/`.
-  - Implement client-side dynamic recalculation of `#1` Dominance Ratios with `.flash-row` animation upon priority mutation.
-- [ ] **Nostr Kind 30024 Polish**:
-  - Verify `GET /export/?format=nostr_30024` returns valid NIP-33 event structure with `["creator", id, name, priority]` tags.
+- [x] **Baseline Template Path Alignment**:
+  - Configured `TEMPLATES[0]["DIRS"] = [BASE_DIR / "templates"]` in `config/settings.py` resolving canonical `templates/includes/_persona_enclave.html` cleanly across authenticated template renders (all tests pass green).
+- [x] **Priority Sequencer Controls (`?view=registry`)**:
+  - Integrated HTML5 drag-and-drop handles and accessible `[ ▲ ]` / `[ ▼ ]` controls in `leaderboard.html` and `registry_reorder.js`.
+  - Atomic priority updates via `POST /registry/reorder/` updating `CuratorVote.priority` (`1..N`).
+  - Client-side dynamic recalculation of `#1` Dominance Ratios with `.flash-row` feedback animation.
+- [x] **Nostr Kind 30024 Compliance**:
+  - Export endpoint `GET /export/?format=nostr_30024` serializes NIP-33 event dictionary with `["d", "iyou_clar_registry"]`, ranked `["creator", id, name, priority]`, `["link", id, url, platform]`, and `["t", slug]` tags compliant with `OMNI-CREATOR-SPEC-V1` §3.3.
 
-### Milestone 6B: Public Curator Permalinks & OG Cards
-- [ ] **Public Roster URL Routing**:
-  - Implement `/@<str:handle>` and `/u/<path:did>` routing in `apps/core/urls.py` dispatching to `CuratorPublicRosterView`.
-  - Support sovereign DID resolution (`did:key:...`, `nostr:...`, or `user.username`).
-- [ ] **Public Read-Only Curation Template**:
-  - Build public curator page rendering curator's ranked list (`priority` ascending).
-  - Add multi-dimensional filtering by pillar (`?pillar=<slug>`) and niche tags (`?tag=<slug>`).
-  - Render curator profile header: avatar, blossom badge, DID, total curated count, and Nostr export button.
-- [ ] **Social Unfurling Open Graph / Twitter Cards**:
-  - Inject dynamic `<meta>` tags in `<head>`: `og:title`, `og:description` ("1. <Creator1> · 2. <Creator2> · 3. <Creator3>..."), `og:type="profile"`, `og:url`, `og:image`.
-  - Render Twitter card tags (`twitter:card="summary_large_image"`).
-- [ ] **Lazy-Loaded Dossier Previews**:
-  - Add lazy-loaded iframe embeds for YouTube (`youtube-nocookie.com`), Bandcamp, SoundCloud, and Spotify inside dossier drawer (`<tr class="drawer-panel">`).
-  - Gated by user drawer expansion or explicit click with strict `sandbox` and `loading="lazy"` attributes.
+### Milestone 6B: Public Curator Permalinks, Manifest API & OG Cards
+- [x] **Public Roster URL Routing**:
+  - Implemented `/@<str:handle>/` (`curator_roster_by_handle`) and `/u/<path:did>/` (`curator_roster_by_did`) routes in `apps/core/urls.py` dispatching to `CuratorPublicRosterView`.
+  - Resolves curators by `@handle`, plain username, or `did:key:...` identifier.
+- [x] **Public Read-Only Curation Template**:
+  - Authored `apps/core/templates/core/curator_roster.html` rendering curator header, ranked priority picks, pillar filter pills (`?pillar=<slug>`), niche tags, platform link hub, and export button.
+  - Added `[ 🔗 Copy Public Roster Link ]` button in `leaderboard.html` (`?view=registry`).
+- [x] **Social Unfurling Open Graph / Twitter Cards**:
+  - Injected dynamic meta tags in `base.html` (`{% block meta_og %}`) and `curator_roster.html`: `og:title`, `og:description` ("Curated by @alice: #1 Pick · #2 Pick..."), `og:type="profile"`, `og:url`, and `twitter:card="summary_large_image"`.
+- [x] **Canonical Creator Manifest API (`OMNI-CREATOR-SPEC-V1` §3.2)**:
+  - Implemented `GET /api/v1/creators/<uuid:creator_id>/manifest.json` and `GET /api/v1/creators/by-handle/@<str:handle>/manifest.json` returning schema-compliant metadata, verified taxonomy, platform links, and curation dominance ratios.
+- [x] **Lazy-Loaded Dossier Previews**:
+  - Created pure-Python helper `apps/core/media_embeds.py` safely deriving embed URLs for YouTube (`youtube-nocookie.com`), Spotify (`open.spotify.com/embed`), and SoundCloud without network calls.
+  - Added `[ ▶ Load Sample Preview ]` button inside dossier drawers (`<tr class="drawer-panel">`) in both `leaderboard.html` and `curator_roster.html`, injecting sandboxed `<iframe>` only on explicit click.
+- [x] **Comprehensive Test Suite**:
+  - Added 14 new tests in `apps/core/tests.py` covering public rosters, manifest API, media embeds helper, and OG unfurling; 93/93 tests passing green with 0 ruff errors.
 
 ### Milestone 6C: Deterministic Link Harvester & Smart Scout Drawer
 - [ ] **Deterministic Harvester Engine (`apps/core/harvester.py`)**:

@@ -123,6 +123,10 @@ When a curator submits a vote on a regional domain, `vote_country`, `vote_state`
 | Method | Path | Auth | Description |
 |---|---|---|---|
 | `GET` | `/` | Anonymous | Leaderboard and Registry discovery views |
+| `GET` | `/@<handle>/` | Anonymous | Shareable public curator roster permalink by handle |
+| `GET` | `/u/<did>/` | Anonymous | Shareable public curator roster permalink by sovereign DID |
+| `GET` | `/api/v1/creators/<id>/manifest.json` | Anonymous | Canonical Creator Manifest API (`OMNI-CREATOR-SPEC-V1`) |
+| `GET` | `/api/v1/creators/by-handle/@<handle>/manifest.json` | Anonymous | Canonical Creator Manifest API by handle |
 | `POST` | `/toggle/<uuid:creator_id>/` | Authenticated | Cast or update curator vote with priority/signature |
 | `POST` | `/registry/reorder/` | Authenticated | Batch reorder curator registry priorities (1..N) |
 | `POST` | `/creator/<uuid:creator_id>/tag/<slug:tag_slug>/attest/` | Authenticated | Toggle curator tag attestation with consensus logic |

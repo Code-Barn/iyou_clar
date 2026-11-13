@@ -2,25 +2,31 @@ import json
 from urllib.parse import parse_qs, urlparse
 
 from django.conf import settings
+from django.contrib.auth import get_user_model
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.paginator import Paginator
 from django.db import transaction
 from django.db.models import Count, ExpressionWrapper, F, FloatField, Func, Q, Value
-from django.http import JsonResponse
+from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404
 from django.views import View
 from django.views.generic import FormView, TemplateView
 
 from .crypto import verify_attestation_signature
 from .forms import CreatorSuggestionForm
+from .media_embeds import get_creator_preview
 from .models import (
     Creator,
     CreatorTagAttestation,
     CuratorVote,
+    SocialLink,
     SubjectCategory,
     SubjectTag,
 )
+from .nostr import decode_npub
 from .scraper import verify_token_in_profile
+
+UserModel = get_user_model()
 
 
 def _mock_scrape_bio(url):
@@ -204,6 +210,9 @@ class LeaderboardView(TemplateView):
                 "priority": (
                     user_vote_map.get(c.pk, {}).get("priority")
                     if self.request.user.is_authenticated else None
+                ),
+                "preview": get_creator_preview(
+                    c.social_links.select_related("platform").all()
                 ),
                 "social_links": [
                     {
@@ -609,3 +618,263 @@ class VerifyView(LoginRequiredMixin, View):
             },
             status=400,
         )
+
+
+class CuratorPublicRosterView(TemplateView):
+    template_name = "core/curator_roster.html"
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        handle = kwargs.get("handle")
+        did = kwargs.get("did")
+
+        curator_user = None
+        display_handle = ""
+
+        if handle:
+            clean_handle = handle.lstrip("@").strip()
+            curator_user = (
+                UserModel.objects.filter(
+                    Q(username__iexact=handle.strip())
+                    | Q(username__iexact=clean_handle)
+                    | Q(username__iexact=f"@{clean_handle}")
+                    | Q(username__iexact=f"did:key:{clean_handle}")
+                    | Q(username__iexact=f"nostr:{clean_handle}")
+                ).first()
+            )
+            display_handle = clean_handle
+        elif did:
+            clean_did = did.strip()
+            curator_user = (
+                UserModel.objects.filter(
+                    Q(username__iexact=clean_did)
+                    | Q(username__iexact=clean_did.removeprefix("nostr:"))
+                    | Q(username__iexact=clean_did.removeprefix("did:key:"))
+                ).first()
+            )
+            display_handle = clean_did
+
+        if not curator_user:
+            raise Http404("Curator not found.")
+
+        pillar_slug = self.request.GET.get("pillar")
+        tag_slug = self.request.GET.get("tag")
+
+        votes_qs = (
+            CuratorVote.objects.filter(user=curator_user)
+            .select_related("creator")
+            .prefetch_related(
+                "creator__tags",
+                "creator__categories",
+                "creator__social_links__platform",
+            )
+        )
+
+        if pillar_slug:
+            votes_qs = votes_qs.filter(
+                creator__tags__slug=pillar_slug, creator__tags__tier="PILLAR"
+            )
+        elif tag_slug:
+            votes_qs = votes_qs.filter(creator__tags__slug=tag_slug)
+
+        votes = list(
+            votes_qs.order_by(
+                F("priority").asc(nulls_last=True),
+                "created_at",
+            )
+        )
+
+        creator_ids = [v.creator_id for v in votes]
+        creator_stats = {
+            c.id: c
+            for c in Creator.objects.filter(id__in=creator_ids).annotate(
+                total_votes=Count("votes", distinct=True),
+                one_votes=Count("votes", filter=Q(votes__priority=1), distinct=True),
+            )
+        }
+
+        creators_list = []
+        for v in votes:
+            c = v.creator
+            stats = creator_stats.get(c.id)
+            total_v = stats.total_votes if stats else 1
+            one_v = stats.one_votes if stats else (1 if v.priority == 1 else 0)
+            dom_ratio = round((one_v * 100.0) / total_v, 2) if total_v > 0 else 0.0
+
+            creators_list.append({
+                "id": c.id,
+                "name": c.name,
+                "bio": c.bio,
+                "avatar_url": c.avatar_url,
+                "avatar_blossom_hash": c.avatar_blossom_hash,
+                "is_verified": c.is_verified,
+                "claimed_by_did": c.claimed_by_did,
+                "priority": v.priority,
+                "num_one_placements": one_v,
+                "total_votes": total_v,
+                "dominance_ratio": dom_ratio,
+                "preview": get_creator_preview(
+                    c.social_links.select_related("platform").all()
+                ),
+                "tags": list(c.tags.all()),
+                "categories": list(c.categories.all()),
+                "social_links": [
+                    {
+                        "platform__label": link.platform.label,
+                        "platform__slug": link.platform.slug,
+                        "platform__icon_slug": link.platform.icon_slug,
+                        "url": link.url,
+                        "handle_display": link.handle_display,
+                        "is_primary": link.is_primary,
+                        "is_verified": link.is_verified,
+                    }
+                    for link in c.social_links.all()
+                ],
+            })
+
+        top_picks = [c["name"] for c in creators_list[:3]]
+        if top_picks:
+            top_str = " · ".join([f"#{i+1} {n}" for i, n in enumerate(top_picks)])
+            og_desc = (
+                f"Curated by @{display_handle}: {top_str} — "
+                "Curated on CLAR Sovereign Directory."
+            )
+        else:
+            og_desc = f"Curated roster by @{display_handle} on CLAR Sovereign Directory."
+
+        if pillar_slug:
+            og_title = f"Top {pillar_slug.title()} Creators Rated by @{display_handle} on CLAR"
+        elif tag_slug:
+            og_title = f"Top #{tag_slug} Creators Rated by @{display_handle} on CLAR"
+        else:
+            og_title = f"Top Creators Rated by @{display_handle} on CLAR"
+
+        ctx["curator_user"] = curator_user
+        ctx["curator_handle"] = display_handle
+        ctx["creators"] = creators_list
+        ctx["total_rated"] = len(creators_list)
+        ctx["active_pillar_slug"] = pillar_slug or ""
+        ctx["active_tag_slug"] = tag_slug or ""
+        ctx["pillar_tags"] = SubjectTag.objects.filter(tier="PILLAR")
+        ctx["og_title"] = og_title
+        ctx["og_description"] = og_desc
+        ctx["og_type"] = "profile"
+        ctx["og_url"] = self.request.build_absolute_uri()
+        ctx["og_image"] = getattr(curator_user, "avatar_url", "")
+        return ctx
+
+
+class CreatorManifestView(View):
+    def get(self, request, creator_id=None, handle=None):
+        creator = None
+        if creator_id:
+            creator = (
+                Creator.objects.filter(pk=creator_id)
+                .prefetch_related(
+                    "social_links__platform", "tags", "categories", "votes"
+                )
+                .first()
+            )
+        elif handle:
+            clean_h = handle.lstrip("@").strip()
+            link = (
+                SocialLink.objects.filter(
+                    Q(handle_display__iexact=handle.strip())
+                    | Q(handle_display__iexact=f"@{clean_h}")
+                    | Q(handle_display__iexact=clean_h)
+                )
+                .select_related("creator")
+                .first()
+            )
+            if link:
+                creator = link.creator
+            else:
+                creator = Creator.objects.filter(
+                    Q(name__iexact=handle.strip()) | Q(name__iexact=clean_h)
+                ).first()
+
+            if creator:
+                creator = (
+                    Creator.objects.filter(pk=creator.pk)
+                    .prefetch_related(
+                        "social_links__platform", "tags", "categories", "votes"
+                    )
+                    .first()
+                )
+
+        if not creator:
+            return JsonResponse({"error": "Creator not found"}, status=404)
+
+        primary_link = (
+            creator.social_links.filter(is_primary=True).first()
+            or creator.social_links.first()
+        )
+        derived_handle = (
+            primary_link.handle_display
+            if (primary_link and primary_link.handle_display)
+            else f"@{creator.name.lower().replace(' ', '')}"
+        )
+        if not derived_handle.startswith("@"):
+            derived_handle = f"@{derived_handle}"
+
+        nostr_pubkey = None
+        did = creator.claimed_by_did
+        if did:
+            if did.startswith("nostr:"):
+                nostr_pubkey = did.removeprefix("nostr:")
+            elif did.startswith("npub1"):
+                try:
+                    nostr_pubkey = decode_npub(did)
+                except Exception:
+                    nostr_pubkey = None
+            elif len(did) == 64 and all(c in "0123456789abcdefABCDEF" for c in did):
+                nostr_pubkey = did.lower()
+
+        pillar_tag = creator.tags.filter(tier="PILLAR").first()
+        subgenre_tag = creator.tags.filter(tier="SUBGENRE").first()
+        consensus_tags = list(
+            creator.get_consensus_tags().values_list("slug", flat=True)
+        )
+
+        total_curators = creator.votes.count()
+        one_votes = creator.votes.filter(priority=1).count()
+        dominance_ratio = (
+            round(one_votes / total_curators, 4) if total_curators > 0 else 0.0
+        )
+
+        manifest = {
+            "version": "1.0.0",
+            "creator": {
+                "id": str(creator.id),
+                "handle": derived_handle,
+                "canonical_name": creator.name,
+                "did": creator.claimed_by_did,
+                "nostr_pubkey": nostr_pubkey,
+                "is_verified": creator.is_verified,
+                "avatar": {
+                    "blossom_sha256": creator.avatar_blossom_hash or "",
+                    "fallback_url": creator.avatar_url or "",
+                },
+                "taxonomy": {
+                    "pillar": pillar_tag.slug if pillar_tag else None,
+                    "subgenre": subgenre_tag.slug if subgenre_tag else None,
+                    "consensus_tags": consensus_tags,
+                },
+            },
+            "platforms": [
+                {
+                    "platform_slug": sl.platform.slug,
+                    "is_primary": sl.is_primary,
+                    "is_verified": sl.is_verified,
+                    "url": sl.url,
+                    "handle_display": sl.handle_display,
+                }
+                for sl in creator.social_links.select_related("platform").all()
+            ],
+            "curation": {
+                "total_attested_curators": total_curators,
+                "dominance_ratio": dominance_ratio,
+            },
+        }
+        return JsonResponse(manifest)
+

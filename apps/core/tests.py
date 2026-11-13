@@ -1188,6 +1188,254 @@ class NostrProtocolAndClaimTest(TestCase):
         self.assertEqual(exp_data["registry"][0]["avatar_blossom_hash"], "a" * 64)
 
 
+class CuratorPublicRosterViewTest(TestCase):
+    def setUp(self):
+        self.curator = UserModel.objects.create_user("alice")
+        self.did_curator = UserModel.objects.create_user("did:key:z6MkhaX12345")
+
+        self.platform_yt, _ = SocialPlatform.objects.get_or_create(
+            slug="youtube", defaults={"label": "YouTube", "icon_slug": "yt"}
+        )
+        self.platform_sp, _ = SocialPlatform.objects.get_or_create(
+            slug="spotify", defaults={"label": "Spotify", "icon_slug": "sp"}
+        )
+
+        self.music_pillar, _ = SubjectTag.objects.get_or_create(
+            slug="music", defaults={"label": "Music", "tier": "PILLAR"}
+        )
+        self.tech_pillar, _ = SubjectTag.objects.get_or_create(
+            slug="technology", defaults={"label": "Technology", "tier": "PILLAR"}
+        )
+        self.ambient_tag, _ = SubjectTag.objects.get_or_create(
+            slug="ambient",
+            defaults={"label": "Ambient", "tier": "NICHE", "parent": self.music_pillar},
+        )
+
+        # Creator 1
+        self.c1 = Creator.objects.create(name="Apex Twin", bio="IDM producer")
+        self.c1.tags.add(self.music_pillar, self.ambient_tag)
+        SocialLink.objects.create(
+            creator=self.c1,
+            platform=self.platform_yt,
+            url="https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+            handle_display="@apextwin",
+            is_primary=True,
+        )
+        CuratorVote.objects.create(user=self.curator, creator=self.c1, priority=1)
+
+        # Creator 2
+        self.c2 = Creator.objects.create(name="Quantum Bit", bio="Physics educator")
+        self.c2.tags.add(self.tech_pillar)
+        SocialLink.objects.create(
+            creator=self.c2,
+            platform=self.platform_sp,
+            url="https://open.spotify.com/artist/4Z8W4fKeB5YxbusRsdQVPb",
+            handle_display="@quantumbit",
+            is_primary=True,
+        )
+        CuratorVote.objects.create(user=self.curator, creator=self.c2, priority=2)
+
+    def test_public_roster_by_handle_renders_correctly(self):
+        resp = self.client.get("/@alice/")
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "@alice")
+        self.assertContains(resp, "Apex Twin")
+        self.assertContains(resp, "Quantum Bit")
+        self.assertContains(resp, "#1")
+        self.assertContains(resp, "#2")
+        self.assertEqual(resp.context["curator_handle"], "alice")
+        self.assertEqual(resp.context["total_rated"], 2)
+
+    def test_public_roster_by_handle_without_trailing_slash(self):
+        resp = self.client.get("/@alice")
+        self.assertEqual(resp.status_code, 200)
+
+    def test_public_roster_by_did(self):
+        CuratorVote.objects.create(user=self.did_curator, creator=self.c1, priority=1)
+        resp = self.client.get("/u/did:key:z6MkhaX12345/")
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "Apex Twin")
+
+    def test_public_roster_404_for_unknown_curator(self):
+        resp = self.client.get("/@ghost/")
+        self.assertEqual(resp.status_code, 404)
+        resp_did = self.client.get("/u/did:key:unknown/")
+        self.assertEqual(resp_did.status_code, 404)
+
+    def test_public_roster_pillar_and_tag_filtering(self):
+        resp_music = self.client.get("/@alice/?pillar=music")
+        self.assertEqual(resp_music.status_code, 200)
+        self.assertContains(resp_music, "Apex Twin")
+        self.assertNotContains(resp_music, "Quantum Bit")
+
+        resp_tech = self.client.get("/@alice/?pillar=technology")
+        self.assertEqual(resp_tech.status_code, 200)
+        self.assertContains(resp_tech, "Quantum Bit")
+        self.assertNotContains(resp_tech, "Apex Twin")
+
+        resp_tag = self.client.get("/@alice/?tag=ambient")
+        self.assertEqual(resp_tag.status_code, 200)
+        self.assertContains(resp_tag, "Apex Twin")
+        self.assertNotContains(resp_tag, "Quantum Bit")
+
+    def test_open_graph_meta_tags_unfurling(self):
+        resp = self.client.get("/@alice/")
+        self.assertEqual(resp.status_code, 200)
+        content = resp.content.decode("utf-8")
+        self.assertIn(
+            '<meta property="og:title" content="Top Creators Rated by @alice on CLAR"',
+            content,
+        )
+        self.assertIn("Curated by @alice: #1 Apex Twin · #2 Quantum Bit", content)
+        self.assertIn('<meta name="twitter:card" content="summary_large_image"', content)
+
+
+class CreatorManifestEndpointTest(TestCase):
+    def setUp(self):
+        self.user = UserModel.objects.create_user("manifest-curator")
+        self.platform, _ = SocialPlatform.objects.get_or_create(
+            slug="bandcamp", defaults={"label": "Bandcamp", "icon_slug": "bc"}
+        )
+        self.pillar, _ = SubjectTag.objects.get_or_create(
+            slug="music", defaults={"label": "Music", "tier": "PILLAR"}
+        )
+        self.creator = Creator.objects.create(
+            name="Modular Sound",
+            bio="Analog synth artisan",
+            is_verified=True,
+            claimed_by_did="nostr:3bf0c63fcb93463407af97b5e0903dcc3cedb50a4d429cb7381d30528f374f3c",
+            avatar_url="https://blossom.example/avatar.jpg",
+            avatar_blossom_hash="b" * 64,
+        )
+        self.creator.tags.add(self.pillar)
+        self.link = SocialLink.objects.create(
+            creator=self.creator,
+            platform=self.platform,
+            url="https://modularsound.bandcamp.com",
+            handle_display="@modularsound",
+            is_primary=True,
+            is_verified=True,
+        )
+        CuratorVote.objects.create(user=self.user, creator=self.creator, priority=1)
+
+    def test_manifest_by_creator_id(self):
+        resp = self.client.get(f"/api/v1/creators/{self.creator.id}/manifest.json")
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertEqual(data["version"], "1.0.0")
+        self.assertEqual(data["creator"]["id"], str(self.creator.id))
+        self.assertEqual(data["creator"]["canonical_name"], "Modular Sound")
+        self.assertEqual(data["creator"]["handle"], "@modularsound")
+        self.assertEqual(
+            data["creator"]["nostr_pubkey"],
+            "3bf0c63fcb93463407af97b5e0903dcc3cedb50a4d429cb7381d30528f374f3c",
+        )
+        self.assertTrue(data["creator"]["is_verified"])
+        self.assertEqual(data["creator"]["avatar"]["blossom_sha256"], "b" * 64)
+        self.assertEqual(data["creator"]["taxonomy"]["pillar"], "music")
+        self.assertEqual(len(data["platforms"]), 1)
+        self.assertEqual(data["platforms"][0]["platform_slug"], "bandcamp")
+        self.assertEqual(data["curation"]["total_attested_curators"], 1)
+        self.assertEqual(data["curation"]["dominance_ratio"], 1.0)
+
+    def test_manifest_by_handle(self):
+        resp = self.client.get("/api/v1/creators/by-handle/@modularsound/manifest.json")
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertEqual(data["creator"]["canonical_name"], "Modular Sound")
+
+        resp_no_at = self.client.get(
+            "/api/v1/creators/by-handle/modularsound/manifest.json"
+        )
+        self.assertEqual(resp_no_at.status_code, 200)
+
+    def test_manifest_404_for_unknown(self):
+        import uuid
+
+        resp = self.client.get(f"/api/v1/creators/{uuid.uuid4()}/manifest.json")
+        self.assertEqual(resp.status_code, 404)
+        resp_h = self.client.get("/api/v1/creators/by-handle/@nobody/manifest.json")
+        self.assertEqual(resp_h.status_code, 404)
+
+
+class MediaEmbedsHelperTest(TestCase):
+    def test_youtube_embed_derivation(self):
+        from .media_embeds import get_embed_url
+
+        self.assertEqual(
+            get_embed_url("youtube", "https://www.youtube.com/watch?v=dQw4w9WgXcQ"),
+            "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ",
+        )
+        self.assertEqual(
+            get_embed_url("youtube", "https://youtu.be/dQw4w9WgXcQ"),
+            "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ",
+        )
+        self.assertEqual(
+            get_embed_url("youtube", "https://www.youtube.com/shorts/dQw4w9WgXcQ"),
+            "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ",
+        )
+        self.assertEqual(
+            get_embed_url("youtube", "https://www.youtube.com/embed/dQw4w9WgXcQ"),
+            "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ",
+        )
+
+    def test_spotify_embed_derivation(self):
+        from .media_embeds import get_embed_url
+
+        self.assertEqual(
+            get_embed_url(
+                "spotify", "https://open.spotify.com/artist/4Z8W4fKeB5YxbusRsdQVPb"
+            ),
+            "https://open.spotify.com/embed/artist/4Z8W4fKeB5YxbusRsdQVPb",
+        )
+        self.assertEqual(
+            get_embed_url(
+                "spotify", "https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT"
+            ),
+            "https://open.spotify.com/embed/track/4cOdK2wGLETKBW3PvgPWqT",
+        )
+        self.assertEqual(
+            get_embed_url(
+                "spotify", "https://open.spotify.com/album/4cOdK2wGLETKBW3PvgPWqT"
+            ),
+            "https://open.spotify.com/embed/album/4cOdK2wGLETKBW3PvgPWqT",
+        )
+
+    def test_soundcloud_embed_derivation(self):
+        from .media_embeds import get_embed_url
+
+        embed = get_embed_url("soundcloud", "https://soundcloud.com/artist-name/track-name")
+        self.assertIsNotNone(embed)
+        self.assertTrue(embed.startswith("https://w.soundcloud.com/player/?url="))
+
+    def test_rejection_of_invalid_urls(self):
+        from .media_embeds import get_embed_url
+
+        self.assertIsNone(get_embed_url("youtube", "javascript:alert(1)"))
+        self.assertIsNone(get_embed_url("spotify", "http://evil.com/fake"))
+        self.assertIsNone(get_embed_url("unknown", "https://example.com"))
+        self.assertIsNone(get_embed_url("youtube", ""))
+        self.assertIsNone(get_embed_url("youtube", None))
+
+    def test_get_creator_preview(self):
+        from .media_embeds import get_creator_preview
+
+        links = [
+            {"platform_slug": "github", "url": "https://github.com/torvalds"},
+            {
+                "platform_slug": "youtube",
+                "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+            },
+        ]
+        preview = get_creator_preview(links)
+        self.assertIsNotNone(preview)
+        self.assertEqual(preview["platform"], "youtube")
+        self.assertEqual(
+            preview["embed_url"], "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ"
+        )
+
+
+
 
 
 

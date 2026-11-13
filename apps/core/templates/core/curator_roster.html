@@ -1,0 +1,306 @@
+{% extends "core/base.html" %}
+{% load static %}
+
+{% block title %}CLAR — Curated Roster by @{{ curator_handle }}{% endblock %}
+
+{% block meta_og %}
+<meta property="og:site_name" content="CLAR — Curated Ledger of Authority & Ranking" />
+<meta property="og:title" content="{{ og_title }}" />
+<meta property="og:description" content="{{ og_description }}" />
+<meta property="og:type" content="{{ og_type|default:'profile' }}" />
+<meta property="og:url" content="{{ og_url }}" />
+{% if og_image %}
+<meta property="og:image" content="{{ og_image }}" />
+{% endif %}
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content="{{ og_title }}" />
+<meta name="twitter:description" content="{{ og_description }}" />
+{% if og_image %}
+<meta name="twitter:image" content="{{ og_image }}" />
+{% endif %}
+{% endblock %}
+
+{% block extra_head %}
+<style>
+  .sr-hidden { display: none !important; }
+  @keyframes flash-sync {
+    0% { background-color: rgba(16, 185, 129, 0.25); }
+    100% { background-color: transparent; }
+  }
+  .flash-row { animation: flash-sync 0.6s ease-out; }
+  #toast.show { opacity: 1; transform: translateY(0); }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="space-y-6">
+
+  <!-- Curator Header Banner -->
+  <div class="p-4 sm:p-6 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60 shadow-sm font-mono">
+    <div class="flex flex-wrap items-center justify-between gap-4">
+      <div class="flex items-center gap-3">
+        <div class="w-12 h-12 rounded-full border border-emerald-500/40 bg-emerald-50 dark:bg-emerald-950/40 flex items-center justify-center text-emerald-600 dark:text-emerald-400 font-bold text-lg select-none">
+          @
+        </div>
+        <div>
+          <div class="flex items-center gap-2 flex-wrap">
+            <h1 class="text-xl font-bold tracking-tight text-slate-900 dark:text-white">
+              @{{ curator_handle }}
+            </h1>
+            <span class="text-[10px] px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-400 border border-emerald-300 dark:border-emerald-500/30 uppercase font-semibold">
+              Curator Roster
+            </span>
+          </div>
+          <div class="text-xs text-slate-500 dark:text-slate-400 mt-1 flex items-center gap-2 flex-wrap">
+            <span>{{ total_rated }} creator{{ total_rated|pluralize }} ranked</span>
+            <span>·</span>
+            <span class="truncate max-w-[240px] text-[11px]" title="{{ curator_user.username }}">
+              DID: {{ curator_user.username }}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <button id="copyShareBtn"
+                type="button"
+                class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-slate-300 dark:border-slate-700 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-mono transition-colors cursor-pointer"
+                title="Copy shareable link">
+          <span>🔗 Share Roster</span>
+        </button>
+        <a href="/export/?format=nostr_30024"
+           class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-purple-300 dark:border-purple-800/60 bg-purple-50 dark:bg-purple-950/30 hover:bg-purple-100 dark:hover:bg-purple-900/40 text-purple-700 dark:text-purple-300 text-xs font-mono transition-colors"
+           title="Export as NIP-33 / Kind 30024 replaceable event">
+          <span>⚡ Export Nostr 30024</span>
+        </a>
+      </div>
+    </div>
+
+    <!-- Pillar / Tag Filter Pills -->
+    {% if pillar_tags %}
+    <div class="flex flex-wrap items-center gap-1.5 mt-4 pt-3 border-t border-slate-100 dark:border-slate-800/80 text-xs">
+      <span class="text-slate-400 dark:text-slate-500 mr-1 text-[11px]">PILLAR:</span>
+      <a href="?"
+         class="px-2.5 py-1 rounded transition-colors {% if not active_pillar_slug and not active_tag_slug %}bg-emerald-500 text-white font-bold dark:bg-emerald-500/20 dark:text-emerald-400 dark:border dark:border-emerald-500/40{% else %}bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700{% endif %}">
+        ALL ({{ total_rated }})
+      </a>
+      {% for pt in pillar_tags %}
+        <a href="?pillar={{ pt.slug }}"
+           class="px-2.5 py-1 rounded transition-colors {% if active_pillar_slug == pt.slug %}bg-emerald-500 text-white font-bold dark:bg-emerald-500/20 dark:text-emerald-400 dark:border dark:border-emerald-500/40{% else %}bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700{% endif %}">
+          {{ pt.label }}
+        </a>
+      {% endfor %}
+    </div>
+    {% endif %}
+  </div>
+
+  <!-- Roster Table Container -->
+  <div class="overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/40 shadow-sm font-mono text-xs">
+    <table class="w-full border-collapse text-left" id="rosterTable">
+      <thead class="bg-slate-100/90 dark:bg-slate-900/90 text-[11px] uppercase tracking-wider text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
+        <tr>
+          <th class="px-3 py-3 w-16 text-center">Rank</th>
+          <th class="px-3 py-3">Creator</th>
+          <th class="px-3 py-3 min-w-[130px]">Authority & Dominance</th>
+          <th class="px-3 py-3">Links</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-slate-200 dark:divide-slate-800">
+        {% for c in creators %}
+        <tr class="creator-row transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/40" data-creator-id="{{ c.id }}">
+          <td class="px-3 py-3 text-center text-slate-500 dark:text-slate-400 font-bold">
+            <span class="drawer-toggle cursor-pointer select-none text-slate-400 hover:text-emerald-500 dark:hover:text-emerald-400 mr-1.5" data-drawer-target="drawer-{{ c.id }}" title="Toggle Dossier">▶</span>
+            <span class="inline-block px-1.5 py-0.5 rounded {% if c.priority == 1 %}bg-emerald-500 text-white dark:bg-emerald-500/30 dark:text-emerald-300{% else %}bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300{% endif %}">
+              #{{ c.priority|default:forloop.counter }}
+            </span>
+          </td>
+          <td class="px-3 py-3">
+            <div class="flex items-center gap-2">
+              <strong class="cursor-pointer hover:text-emerald-600 dark:hover:text-emerald-400 text-slate-900 dark:text-slate-100 drawer-trigger transition-colors" data-drawer-target="drawer-{{ c.id }}">{{ c.name }}</strong>
+              {% if c.is_verified or c.claimed_by_did %}
+                <span class="inline-block px-1.5 py-0.2 rounded-full text-[10px] font-semibold bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-400 border border-emerald-300 dark:border-emerald-500/40 uppercase" title="Claimed by {{ c.claimed_by_did }}">verified</span>
+              {% endif %}
+            </div>
+            {% if c.bio %}
+              <div class="text-slate-500 dark:text-slate-400 text-xs mt-0.5 max-w-xl">{{ c.bio|truncatewords:15 }}</div>
+            {% endif %}
+            {% if c.tags %}
+              <div class="inline-flex gap-1 mt-1 flex-wrap">
+                {% for tag in c.tags %}
+                  <span class="inline-block px-1.5 py-0.5 rounded text-[10px] {% if tag.tier == 'PILLAR' %}bg-emerald-100 text-emerald-800 border border-emerald-300 dark:bg-emerald-950/40 dark:text-emerald-400 dark:border-emerald-800/60{% elif tag.tier == 'SUBGENRE' %}bg-sky-100 text-sky-800 border border-sky-300 dark:bg-sky-950/40 dark:text-sky-400 dark:border-sky-800/60{% else %}bg-purple-100 text-purple-800 border border-purple-300 dark:bg-purple-950/40 dark:text-purple-400 dark:border-purple-800/60{% endif %}">
+                    [{{ tag.label }}]
+                  </span>
+                {% endfor %}
+              </div>
+            {% endif %}
+          </td>
+          <td class="px-3 py-3 tabular-nums text-slate-500 dark:text-slate-400 text-[11px]">
+            <span>[#1s: {{ c.num_one_placements }} // Ratio: {{ c.dominance_ratio|floatformat:2 }}%]</span>
+          </td>
+          <td class="px-3 py-3">
+            <div class="flex gap-1.5 flex-wrap items-center">
+              {% for link in c.social_links %}
+                <a href="{{ link.url }}" class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border {% if link.is_primary %}border-emerald-400 dark:border-emerald-500/60 text-emerald-700 dark:text-emerald-400 bg-emerald-50/50 dark:bg-emerald-950/20{% else %}border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800/60{% endif %} hover:border-emerald-500 hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors text-[11px]" target="_blank" rel="noopener" title="{{ link.platform__label }}: {{ link.handle_display|default:link.url }}">
+                  <span class="font-bold text-[10px] text-emerald-600 dark:text-emerald-400">[{{ link.platform__icon_slug|slice:":3"|upper }}]</span>
+                  <span class="truncate max-w-[80px]">{{ link.handle_display|default:link.platform__label }}</span>
+                </a>
+              {% empty %}
+                <span class="text-slate-400 dark:text-slate-600 text-xs">—</span>
+              {% endfor %}
+            </div>
+          </td>
+        </tr>
+
+        <!-- Expandable Row Drawer -->
+        <tr id="drawer-{{ c.id }}" class="drawer-panel hidden bg-slate-50/90 dark:bg-slate-950/90 border-b border-slate-200 dark:border-slate-800" data-creator-id="{{ c.id }}">
+          <td colspan="4" class="p-0">
+            <div class="p-4 border-l-4 border-emerald-500 font-mono space-y-3">
+              <div class="flex justify-between items-start flex-wrap gap-3">
+                <div class="flex items-start gap-3">
+                  {% if c.avatar_url %}
+                    <img src="{{ c.avatar_url }}" alt="{{ c.name }}" class="w-12 h-12 rounded-full border border-emerald-500/40 object-cover flex-shrink-0 bg-slate-200 dark:bg-slate-900" onerror="this.style.display='none'">
+                  {% elif c.avatar_blossom_hash %}
+                    <div class="w-12 h-12 rounded-full border border-purple-500/40 bg-purple-50 dark:bg-slate-900 flex items-center justify-center text-[10px] text-purple-600 dark:text-purple-300 font-mono flex-shrink-0" title="Blossom BUD-01 SHA256: {{ c.avatar_blossom_hash }}">
+                      BUD-01
+                    </div>
+                  {% endif %}
+                  <div>
+                    <div class="flex items-center gap-2 flex-wrap">
+                      <span class="text-[11px] uppercase text-emerald-600 dark:text-emerald-400 font-bold tracking-wider">CREATOR DOSSIER // {{ c.name }}</span>
+                      {% if c.avatar_blossom_hash %}
+                        <span class="text-[9px] px-1.5 py-0.5 rounded bg-purple-100 dark:bg-purple-500/10 border border-purple-300 dark:border-purple-500/30 text-purple-700 dark:text-purple-300 font-mono" title="{{ c.avatar_blossom_hash }}">
+                          🌸 BUD-01: {{ c.avatar_blossom_hash|slice:":10" }}...
+                        </span>
+                      {% endif %}
+                    </div>
+                    <p class="text-slate-700 dark:text-slate-300 text-xs mt-1 leading-relaxed max-w-3xl">
+                      {% if c.bio %}{{ c.bio }}{% else %}<span class="italic text-slate-400 dark:text-slate-500">No extended bio registered.</span>{% endif %}
+                    </p>
+                  </div>
+                </div>
+                <div>
+                  {% if c.is_verified or c.claimed_by_did %}
+                    <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-emerald-100 dark:bg-emerald-500/10 border border-emerald-300 dark:border-emerald-500/30 text-emerald-800 dark:text-emerald-400 text-xs">
+                      <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
+                      Attested DID: <span class="text-slate-900 dark:text-slate-200 font-semibold">{{ c.claimed_by_did|truncatechars:24 }}</span>
+                    </span>
+                  {% endif %}
+                </div>
+              </div>
+
+              <!-- Link Hub -->
+              <div>
+                <span class="text-[10px] uppercase text-slate-500 dark:text-slate-400 font-semibold tracking-wider">⚡ Sovereign Link Hub</span>
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 mt-1.5">
+                  {% for link in c.social_links %}
+                    <a href="{{ link.url }}" target="_blank" rel="noopener" class="flex items-center justify-between p-2 rounded bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:border-emerald-500 hover:text-emerald-600 dark:hover:text-emerald-300 transition-colors text-xs shadow-sm">
+                      <div class="flex items-center gap-2">
+                        <span class="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-emerald-600 dark:text-emerald-400 text-[10px] font-bold uppercase">
+                          {{ link.platform__icon_slug }}
+                        </span>
+                        <div class="flex flex-col">
+                          <span class="font-semibold text-xs text-slate-800 dark:text-slate-200">{{ link.platform__label }}</span>
+                          <span class="text-slate-400 dark:text-slate-500 text-[10px] truncate max-w-[150px]">{{ link.handle_display|default:link.url }}</span>
+                        </div>
+                      </div>
+                      {% if link.is_primary %}
+                        <span class="text-[9px] px-1 py-0.5 rounded bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-400 uppercase font-semibold">Primary</span>
+                      {% endif %}
+                    </a>
+                  {% empty %}
+                    <span class="text-slate-400 dark:text-slate-500 text-xs italic">No links available.</span>
+                  {% endfor %}
+                </div>
+              </div>
+
+              <!-- Lazy Media Preview Slot -->
+              {% if c.preview %}
+                <div class="media-preview-box mt-3 p-3 rounded border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60">
+                  <div class="flex items-center justify-between">
+                    <span class="text-[10px] uppercase font-semibold text-slate-500 dark:text-slate-400">Media Preview // {{ c.preview.label }}</span>
+                    <button type="button"
+                            class="load-preview-btn px-2.5 py-1 rounded bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-xs font-mono text-emerald-600 dark:text-emerald-400 border border-slate-300 dark:border-slate-700 transition"
+                            data-embed-url="{{ c.preview.embed_url }}">
+                      ▶ Load Sample Preview
+                    </button>
+                  </div>
+                  <div class="preview-container hidden mt-2"></div>
+                </div>
+              {% endif %}
+            </div>
+          </td>
+        </tr>
+        {% empty %}
+        <tr>
+          <td colspan="4" class="text-slate-400 dark:text-slate-500 text-center py-12">
+            No creators match the current filter in @{{ curator_handle }}'s roster.
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Simple Toast -->
+<div id="toast" class="fixed bottom-6 right-6 z-50 px-4 py-2.5 rounded shadow-lg border border-emerald-500/40 bg-slate-900/95 text-emerald-400 font-mono text-xs opacity-0 transform translate-y-2 transition-all duration-200 pointer-events-none">
+  Copied share link to clipboard
+</div>
+
+<script>
+  // Drawer toggles
+  document.querySelectorAll('.drawer-toggle, .drawer-trigger').forEach(function(el) {
+    el.addEventListener('click', function(e) {
+      e.preventDefault();
+      var targetId = this.dataset.drawerTarget;
+      var drawer = document.getElementById(targetId);
+      if (!drawer) return;
+      var isHidden = drawer.classList.contains('hidden');
+      document.querySelectorAll('tr.drawer-panel').forEach(function(d) { d.classList.add('hidden'); });
+      document.querySelectorAll('.drawer-toggle').forEach(function(t) { t.textContent = '▶'; });
+      if (isHidden) {
+        drawer.classList.remove('hidden');
+        var row = drawer.previousElementSibling;
+        if (row) {
+          var toggle = row.querySelector('.drawer-toggle');
+          if (toggle) toggle.textContent = '▼';
+        }
+      }
+    });
+  });
+
+  // Lazy-loaded Media Previews
+  document.querySelectorAll('.load-preview-btn').forEach(function(btn) {
+    btn.addEventListener('click', function(e) {
+      e.stopPropagation();
+      var embedUrl = this.dataset.embedUrl;
+      var container = this.closest('.media-preview-box').querySelector('.preview-container');
+      if (!container || !embedUrl) return;
+
+      if (container.classList.contains('hidden')) {
+        container.innerHTML = '<iframe src="' + embedUrl + '" width="100%" height="200" frameborder="0" loading="lazy" referrerpolicy="no-referrer" sandbox="allow-scripts allow-same-origin allow-presentation" class="rounded border border-slate-300 dark:border-slate-800 shadow-sm"></iframe>';
+        container.classList.remove('hidden');
+        this.textContent = '✕ Close Preview';
+      } else {
+        container.innerHTML = '';
+        container.classList.add('hidden');
+        this.textContent = '▶ Load Sample Preview';
+      }
+    });
+  });
+
+  // Share Roster
+  var copyShareBtn = document.getElementById('copyShareBtn');
+  var toast = document.getElementById('toast');
+  if (copyShareBtn) {
+    copyShareBtn.addEventListener('click', function() {
+      navigator.clipboard.writeText(window.location.href).then(function() {
+        if (toast) {
+          toast.classList.add('show');
+          setTimeout(function() { toast.classList.remove('show'); }, 2000);
+        }
+      });
+    });
+  }
+</script>
+{% endblock %}

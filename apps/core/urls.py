@@ -26,5 +26,33 @@ urlpatterns = [
     ),
     path("creator/<uuid:creator_id>/verify/", views.VerifyView.as_view(), name="verify"),
     path("export/", views.ExportRegistryView.as_view(), name="export_registry"),
+    # Public Curator Rosters (Milestone 6B)
+    path(
+        "@<str:handle>/",
+        views.CuratorPublicRosterView.as_view(),
+        name="curator_roster_by_handle",
+    ),
+    path("@<str:handle>", views.CuratorPublicRosterView.as_view()),
+    path(
+        "u/<path:did>/",
+        views.CuratorPublicRosterView.as_view(),
+        name="curator_roster_by_did",
+    ),
+    path("u/<path:did>", views.CuratorPublicRosterView.as_view()),
+    # Canonical Creator Manifest API (OMNI-CREATOR-SPEC-V1 §3.2)
+    path(
+        "api/v1/creators/<uuid:creator_id>/manifest.json",
+        views.CreatorManifestView.as_view(),
+        name="creator_manifest_by_id",
+    ),
+    path(
+        "api/v1/creators/by-handle/@<str:handle>/manifest.json",
+        views.CreatorManifestView.as_view(),
+        name="creator_manifest_by_handle",
+    ),
+    path(
+        "api/v1/creators/by-handle/<str:handle>/manifest.json",
+        views.CreatorManifestView.as_view(),
+    ),
 ]
 

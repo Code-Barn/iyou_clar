@@ -41,6 +41,17 @@
   </script>
   {% include "core/includes/_tailwind_safe_init.html" %}
 
+  {% block meta_og %}
+  <meta property="og:site_name" content="CLAR — Curated Ledger of Authority & Ranking" />
+  <meta property="og:title" content="CLAR — Curated Ledger of Authority & Ranking" />
+  <meta property="og:description" content="Sovereign creator directory, cryptographic attestation ledger, and anti-silo discovery mesh." />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="{{ request.build_absolute_uri }}" />
+  <meta name="twitter:card" content="summary" />
+  <meta name="twitter:title" content="CLAR — Curated Ledger of Authority & Ranking" />
+  <meta name="twitter:description" content="Sovereign creator directory, cryptographic attestation ledger, and anti-silo discovery mesh." />
+  {% endblock %}
+
   {% block extra_head %}{% endblock %}
 </head>
 <body class="min-h-screen flex flex-col transition-colors duration-200 bg-slate-50 text-slate-900 dark:bg-[#0B0F19] dark:text-gray-200">

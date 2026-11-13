@@ -34,14 +34,17 @@ Edit tasks here first, then propagate to the satellite repos via their agents.
 | iyou_dev | `~/CODE_BASE/iyou_dev/` | [TODO.md](../../../iyou_dev/TODO.md) | 🟡 Onboarding | Developer Portal & API Docs. Color: `zinc`. |
 | iyou_spot | `~/CODE_BASE/iyou_spot/` | [TODO.md](../../../iyou_spot/TODO.md) | 🟡 Onboarding | Local Discovery & Recommendations. Color: `pink`. |
 | iyou_baba | `~/CODE_BASE/iyou_baba/` | [TODO.md](../../../iyou_baba/TODO.md) | 🟢 Operational (PKCE Secretless) | Sovereign Sticker Vault, Discovery Index & Curation Foundry. Color: `blue`. Domain: `baba.iyou.me`. Dev port: 8016. Cookie namespaces: `baba_sessionid`, `baba_csrftoken`. |
+| iyou_chat | `~/CODE_BASE/iyou_chat/` | [TODO.md](../../../iyou_chat/TODO.md) | 🟡 Onboarding (target: PKCE Secretless) | Sovereign Messenger Hub, MAM Archive, standalone messenger UI, and embeddable dock bundle. Color: `blue` (#3B82F6). Dev port: `8017`. Domain: `chat.iyou.me`. |
+| iyou_dine | `~/CODE_BASE/iyou_dine/` | [TODO.md](../../../iyou_dine/TODO.md) | 🟢 Operational (PKCE Secretless) | Sovereign Restaurant Operating System, 0% Take-Rate Settlement, Line-to-Floor Telemetry. Color: `amber` (`#F59E0B`). Port: `8028`. Path: `~/CODE_BASE/iyou_dine`. Domain: `dine.iyou.me`. Client ID: `iyou-dine-satellite-client`. Cookie namespaces: `dine_sessionid`, `dine_csrftoken`, `dine_theme`. Badge: `RESTAURANT OS`. |
 
-### Supporting Projects (Not in Ecosystem Bar)
+### Supporting Projects & Micro-Satellites (Not in Ecosystem Bar)
 
 | Repo | Stack | TODO.md | Key Items |
 |:---|:---|:---|:---|
 | iyou_home | Tauri/TypeScript | [TODO.md](../../../iyou_home/TODO.md) | Local desktop enclave. Released v0.2.2 (RFC-001 through RFC-006 implemented). SEC-002/003/004/005/006. |
 | did_rust | Rust crate | [TODO.md](../../../did_rust/TODO.md) | Core DID library. SEC-003 alignment enforcement. Shared by idp + home. |
 | iyou_mobile | Tauri/React | [TODO.md](../../../iyou_mobile/TODO.md) | Mobile counterpart. Barcode scanner, deep-link, secure storage. |
+| iyou_link | Django 6.1 / OIDC | [TODO.md](../../../iyou_link/TODO.md) | 🟡 Onboarding (target: PKCE Secretless). Ecosystem micro-satellite (`~/CODE_BASE/iyou_link/`). |
 
 ---
 
@@ -126,12 +129,28 @@ Canonical spec: `PROJECT_ZERO_SPEC.md` §4.4. `KinshipAttestation` VCs (`parent_
 | NKG-107 — PII-request prohibition sweep | iyou_name | Open | No legal name, date/place of birth, government ID, address, or phone may be requested by the gate — audit the branch-access flow end to end. |
 | NKG-108 — Conformant test vectors | iyou_home, iyou_name | Open | Implement `PROJECT_ZERO_SPEC.md` §8 items 11–12 (deny-default matrix, zero-PII claim surface). |
 
+### BRAND-ASSETS — Multi-Logo & Theme-Switching Standardization
+
+Canonical spec: `docs/specs/BRAND_ASSET_STANDARDIZATION_SPEC.md`. Filename-grammar declaration (`logo_square{,_light,_dark}.png`, `mascot_{light,dark}.png`, glyph/monogram terminal fallback) activates single-logo, dual-theme, or glyph modes with zero generator edits and zero JavaScript.
+
+| Ticket | Target Repo | Status | Notes |
+|---|---|---|---|
+| BRAND-001 — `.dark` bootstrap prerequisite (G-1) | iyou_idp, iyou_ride, dc_tech_website, iyou_safe, iyou_talk, iyou_blog, iyou_help, iyou_walk, iyou_dev, iyou_spot | Open | **Blocking.** These 10 never apply `.dark` to `<html>`, so their entire `dark:` variant surface is inert and dual-theme logos cannot function. Inline `<head>` script + `darkMode: 'class'`. |
+| BRAND-002 — `detect_brand_mode()` + `LOGO_MODE` enum | omni_social | Open | New `resolve_static_root()`, `_find_asset()`, `detect_brand_mode()`; `LOGO_MODE_{SINGLE,DUAL,MASCOT,GLYPH_ONLY}`. Replaces hardcoded `logo_square_sm.png` and `{slug}_mascot_*` interpolation. |
+| BRAND-003 — Pure-CSS dual-theme markup | omni_social | Open | `generate_standard_header()` (L1052–1082) and `generate_footer()` (L1085–1132) emit `block dark:hidden` + `hidden dark:block` pairs. Remove both inline `onerror` handlers (CSP-hostile, flashes broken alt text). |
+| BRAND-004 — `repo_dir` threading | omni_social | Open | `generate()` gains `repo_dir`/`logo_mode` params + git-root inference; `--repo-dir`/`--logo-mode` CLI flags; update `regenerate_all.py` and `ecosystem_integration.py` call sites. |
+| BRAND-005 — Asset migration to canonical grammar | iyou_poly, iyou_hive, iyou_name, iyou_wun, iyou_spot, iyou_draw | Open | `poly_mascot_*`→`mascot_*`; `hiver_mascot_*`→`mascot_*`; `tinynamelogo*_DM`→`logo_wide{,_dark}`; `M_LOGO.png`→`logo_square.png`; delete wun's 1×1 `logo.png` stub; move repo-root masters into `brand/`. |
+| BRAND-006 — No-broken-image guarantee | 12 asset-less satellites | Open | `idp`, `ride`, `dctech`, `safe`, `talk`, `clar`, `play`, `blog`, `help`, `life`, `walk`, `stay`, `dev` currently render a broken `<img alt="talk">` in both Layer 1 and Layer 3. Terminal `GLYPH_ONLY` monogram fallback retires this fleet-wide. |
+| BRAND-007 — React SPA parity | iyou_hive | Open | `StandardHeader.tsx` + `MascotFooter.tsx` use JS `onError` handlers and `.jpg` mascots. Port to `mascot_*.png` + CSS visibility classes; dedupe the triplicated `img/` trees. |
+| BRAND-008 — Fleet regeneration | all 20 apps | Open | After BRAND-002…007: `regenerate_all.py` across the roster. Verify byte-identical second run (idempotence) and zero missing-asset paths. |
+
 ### Protocol Integrity & Governance Specifications
 
 | Specification / Plan | Path | Status | Core Focus |
 |:---|:---|:---|:---|
 | **Canonical Geographic Routing Spec** | [`specs/CANONICAL_GEOGRAPHIC_ROUTING_SPEC.md`](specs/CANONICAL_GEOGRAPHIC_ROUTING_SPEC.md) | Canonical Living Spec (SPEC-008) | Multi-tier geographic subdomain routing (`dkc.il.us.<app>.iyou.me`), RTL token evaluation against ISO-3166-1 / US postal codes, leading-dot `ALLOWED_HOSTS`, Traefik `HostRegexp` IngressRoute, and Multi-SAN HTTP-01 TLS standard. |
 | **Project Zero Specification** | [`PROJECT_ZERO_SPEC.md`](PROJECT_ZERO_SPEC.md) | Canonical Living Spec | Tiered derivation (anchor / public persona / burners), Trust Lens selective disclosure cards, and the two coercion-resistance extensions: §3.4 Dynamic Ephemeral L2 Burners (`DYNAMIC-L2-VOTING`) and §4.4 `KinshipAttestation` lineage gating (`NAME-KINSHIP-GATE`). Port 9001 wire contract. |
+| **Brand Asset Standardization Spec** | [`specs/BRAND_ASSET_STANDARDIZATION_SPEC.md`](specs/BRAND_ASSET_STANDARDIZATION_SPEC.md) | Canonical Living Spec | Filename-grammar declaration for brand assets (`logo_square{,_light,_dark}.png`, `mascot_{light,dark}.png`, glyph fallback); `LOGO_MODE` capability enum with filesystem auto-detection; pure-CSS zero-flash `dark:hidden`/`hidden dark:block` theme logo swapping for Layer 1 and Layer 3; gradient blueprint for `generate_templates.py`. |
 | **Omni-Social Peer Federation Spec** | [`OMNI_SOCIAL_PEER_FEDERATION_SPEC.md`](OMNI_SOCIAL_PEER_FEDERATION_SPEC.md) | Canonical Living Spec | Open federation standard: DID key derivation, secretless PKCE, Nostr wire registry (kinds 0, 1, 1063, 1111, 1112, 30023, 10002), Blossom BUD-01 3-tier storage failover, and autonomous peer hub deployment (`hub.community.org`). |
 | **Developer Translation Manual** | [`DEVELOPER_TRANSLATION_MANUAL.md`](DEVELOPER_TRANSLATION_MANUAL.md) | Canonical Living Manual | Comprehensive developer guide: UI layout hierarchy (Layer 0, Layer 1, Layer 2), Local Signature Bridge wire contract (port 9001: `OMNI_SIGN_REQUEST`, `RESOLVE_PEER_ALIASES`, `SYNC_TO_HOME_REQUEST`), XMPP JID sanitization rules (`{nostr_pubkey_hex}@{domain}`), and 8-step satellite onboarding. |
 | **Protocol Integrity & Post-Mortem Governance** | [`PROTOCOL_INTEGRITY_AND_POST_MORTEM_GOVERNANCE.md`](strategy/PROTOCOL_INTEGRITY_AND_POST_MORTEM_GOVERNANCE.md) | Canonical Living Spec | Long-term North Star for existential risk mitigation, Perpetual Purpose Trust legal shielding, client-side invariant verification engine, Merkle vote root domain separation, temporal drift guards ($\pm 900\text{s}$), dead-man key decay, and hydra relay federation. |
@@ -209,5 +228,5 @@ Roadmap for `OMNI-DEP-GRAD-SPEC-V1` (`docs/specs/DEPENDENT_IDENTITY_AND_GRADUATI
 
 ## Sync Status
 
-- **Shared spec propagation** (`scripts/sync_ecosystem_specs.py`): Fully synchronized. All 21 repos carry identical copies of `AUTH_FLOW_SPECIFICATION.md`, `OMNI_SOCIAL_AUTH_STANDARDIZATION.md`, `PROJECT_ZERO_SPEC.md`, `OMNI_SOCIAL_PEER_FEDERATION_SPEC.md`, `DEPENDENT_IDENTITY_AND_GRADUATION_SPEC.md`, `RFC-006-universal-profile-metadata.md`, `DEVELOPER_TRANSLATION_MANUAL.md`, `satellite-coordination.md`, `LONG_TERM_AUTH_TOPOLOGY.md`, `STANDARD_UI_SPECIFICATION.md`, `PROTOCOL_INTEGRITY_AND_POST_MORTEM_GOVERNANCE.md`, `IMMEDIATE_INTEGRITY_EXECUTION_PLAN.md`, `_persona_enclave.html`, and `auth_pkce.py` under `docs/ecosystem_shared/`.
+- **Shared spec propagation** (`scripts/sync_ecosystem_specs.py`): Fully synchronized. All 21 repos carry identical copies of `AUTH_FLOW_SPECIFICATION.md`, `OMNI_SOCIAL_AUTH_STANDARDIZATION.md`, `PROJECT_ZERO_SPEC.md`, `OMNI_SOCIAL_PEER_FEDERATION_SPEC.md`, `DEPENDENT_IDENTITY_AND_GRADUATION_SPEC.md`, `RFC-006-universal-profile-metadata.md`, `DEVELOPER_TRANSLATION_MANUAL.md`, `satellite-coordination.md`, `LONG_TERM_AUTH_TOPOLOGY.md`, `MULTI_TIER_IDENTITY_LIFECYCLE.md`, `STANDARD_UI_SPECIFICATION.md`, `PROTOCOL_INTEGRITY_AND_POST_MORTEM_GOVERNANCE.md`, `IMMEDIATE_INTEGRITY_EXECUTION_PLAN.md`, `_persona_enclave.html`, and `auth_pkce.py` under `docs/ecosystem_shared/`.
 - **Last sync:** 2026-10-02

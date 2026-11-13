@@ -129,6 +129,13 @@ def serialize_curator_registry_event(user, votes_queryset) -> dict:
             "creator__tags", "creator__social_links__platform"
         )
     )
+    votes.sort(
+        key=lambda v: (
+            v.priority is None or v.priority <= 0,
+            v.priority or 999999,
+            getattr(v, "created_at", 0),
+        )
+    )
 
     tags = [
         ["d", "iyou_clar_registry"],
@@ -140,6 +147,9 @@ def serialize_curator_registry_event(user, votes_queryset) -> dict:
         creator = vote.creator
         priority_val = str(vote.priority) if vote.priority is not None else "0"
         tags.append(["creator", str(creator.pk), creator.name, priority_val])
+
+        for link in creator.social_links.all():
+            tags.append(["link", str(creator.pk), link.url, link.platform.slug])
 
         for t in creator.tags.all():
             if t.slug not in seen_tag_slugs:
