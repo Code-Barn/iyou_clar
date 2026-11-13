@@ -7,7 +7,17 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.paginator import Paginator
 from django.db import transaction
-from django.db.models import Count, ExpressionWrapper, F, FloatField, Func, Max, Q, Value
+from django.db.models import (
+    Count,
+    ExpressionWrapper,
+    F,
+    FloatField,
+    Func,
+    IntegerField,
+    Max,
+    Q,
+    Value,
+)
 from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404
 from django.views import View
@@ -73,7 +83,11 @@ def _build_annotated_queryset(
             F("num_one_placements") * Value(1.0)
             / Func(F("total_regional_votes"), Value(0), function="NULLIF"),
             output_field=FloatField(),
-        )
+        ),
+        conviction_score=ExpressionWrapper(
+            F("total_regional_votes") + F("num_one_placements"),
+            output_field=IntegerField(),
+        ),
     )
 
     if tag_slug:
@@ -83,14 +97,22 @@ def _build_annotated_queryset(
     elif subject_slug:
         qs = qs.filter(Q(categories__slug=subject_slug) | Q(tags__slug=subject_slug))
 
-    order_map = {
-        "total": "-total_regional_votes",
-        "top_slots": "-num_one_placements",
-        "dominance": "-dominance_ratio",
-        "velocity": "-vote_count",
-    }
-    order = order_map.get(sort, "-total_regional_votes")
-    return qs.distinct().order_by(order, "name")
+    if sort == "conviction":
+        qs = qs.order_by("-conviction_score", "-total_regional_votes", "name")
+    elif sort == "dominance":
+        qs = qs.order_by(
+            F("dominance_ratio").desc(nulls_last=True),
+            "-total_regional_votes",
+            "name",
+        )
+    elif sort == "velocity":
+        qs = qs.order_by("-vote_count", "-total_regional_votes", "name")
+    elif sort == "top_slots":
+        qs = qs.order_by("-num_one_placements", "-total_regional_votes", "name")
+    else:  # default "total"
+        qs = qs.order_by("-total_regional_votes", "-conviction_score", "name")
+
+    return qs.distinct()
 
 
 class LeaderboardView(TemplateView):
@@ -209,6 +231,7 @@ class LeaderboardView(TemplateView):
                 "total_regional_votes": getattr(c, "total_regional_votes", 0),
                 "num_one_placements": getattr(c, "num_one_placements", 0),
                 "dominance_ratio": getattr(c, "dominance_ratio", None),
+                "conviction_score": getattr(c, "conviction_score", 0),
                 "checked": c.pk in user_votes,
                 "priority": (
                     user_vote_map.get(c.pk, {}).get("priority")
@@ -459,11 +482,57 @@ class IngestCreatorView(FormView):
 
     def form_valid(self, form):
         creator = form.save()
+
+        add_to_reg_raw = self.request.POST.get("add_to_registry")
+        if add_to_reg_raw is not None:
+            add_to_registry = str(add_to_reg_raw).lower() not in (
+                "false", "0", "off", "no"
+            )
+        else:
+            add_to_registry = True
+
+        voted = False
+        if self.request.user.is_authenticated and add_to_registry:
+            locality = getattr(self.request, "locality", {})
+            country = locality.get("country")
+            state = locality.get("state")
+            loc = locality.get("locality")
+
+            priority_raw = self.request.POST.get("priority")
+            priority = None
+            if priority_raw is not None and str(priority_raw).strip():
+                try:
+                    priority = int(priority_raw)
+                except ValueError:
+                    priority = None
+
+            if priority is None:
+                max_priority = (
+                    CuratorVote.objects.filter(user=self.request.user).aggregate(
+                        m=Max("priority")
+                    )["m"]
+                    or 0
+                )
+                priority = max_priority + 1
+
+            CuratorVote.objects.get_or_create(
+                user=self.request.user,
+                creator=creator,
+                defaults={
+                    "priority": priority,
+                    "vote_country": country,
+                    "vote_state": state,
+                    "vote_locality": loc,
+                },
+            )
+            voted = True
+
         return JsonResponse(
             {
                 "valid": True,
                 "creator_id": str(creator.pk),
                 "name": creator.name,
+                "voted": voted,
             }
         )
 
@@ -1048,17 +1117,21 @@ class ScoutCommitView(View):
 
                 # Process Curator Vote
                 if item.get("add_to_registry", True):
-                    max_priority = (
-                        CuratorVote.objects.filter(user=request.user).aggregate(
-                            m=Max("priority")
-                        )["m"]
-                        or 0
-                    )
+                    priority_val = item.get("priority")
+                    if priority_val is None:
+                        max_priority = (
+                            CuratorVote.objects.filter(user=request.user).aggregate(
+                                m=Max("priority")
+                            )["m"]
+                            or 0
+                        )
+                        priority_val = max_priority + 1
+
                     _, created = CuratorVote.objects.get_or_create(
                         user=request.user,
                         creator=creator,
                         defaults={
-                            "priority": max_priority + 1,
+                            "priority": priority_val,
                             "vote_country": country,
                             "vote_state": state,
                             "vote_locality": loc,

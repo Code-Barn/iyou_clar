@@ -1975,6 +1975,197 @@ class ScoutPreviewAndBatchCommitViewTest(TestCase):
         self.assertTrue(CuratorVote.objects.filter(user=self.user, creator=existing).exists())
 
 
+class AutoCheckAndPriorityStackingTest(TestCase):
+    def setUp(self):
+        self.user = UserModel.objects.create_user("did:key:stacking-user")
+        self.plat, _ = SocialPlatform.objects.get_or_create(
+            slug="youtube",
+            defaults={
+                "name": "YouTube",
+                "icon_slug": "youtube",
+                "base_url": "https://youtube.com",
+            },
+        )
+        self.c1 = Creator.objects.create(name="Existing Creator 1")
+        self.c2 = Creator.objects.create(name="Existing Creator 2")
+        CuratorVote.objects.create(user=self.user, creator=self.c1, priority=1)
+        CuratorVote.objects.create(user=self.user, creator=self.c2, priority=2)
+
+    def test_ingest_auto_check_appends_to_bottom_of_stack(self):
+        self.client.force_login(self.user)
+        resp = self.client.post(
+            reverse("core:ingest_creator"),
+            data={
+                "name": "Ingested Artist",
+                "bio": "Fresh bio",
+                "platform": self.plat.pk,
+                "url": "https://youtube.com/@ingestedartist",
+                "add_to_registry": "true",
+            },
+        )
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertTrue(data["valid"])
+        self.assertTrue(data["voted"])
+
+        new_creator = Creator.objects.get(name="Ingested Artist")
+        vote = CuratorVote.objects.get(user=self.user, creator=new_creator)
+        self.assertEqual(vote.priority, 3)
+
+        # Invariant: existing #1 is not displaced
+        vote_c1 = CuratorVote.objects.get(user=self.user, creator=self.c1)
+        self.assertEqual(vote_c1.priority, 1)
+
+    def test_ingest_default_add_to_registry_when_omitted(self):
+        self.client.force_login(self.user)
+        resp = self.client.post(
+            reverse("core:ingest_creator"),
+            data={
+                "name": "Omitted Flag Artist",
+                "bio": "Bio",
+                "platform": self.plat.pk,
+                "url": "https://youtube.com/@omittedflag",
+            },
+        )
+        self.assertEqual(resp.status_code, 200)
+        new_creator = Creator.objects.get(name="Omitted Flag Artist")
+        vote = CuratorVote.objects.get(user=self.user, creator=new_creator)
+        self.assertEqual(vote.priority, 3)
+
+    def test_ingest_with_add_to_registry_false_does_not_create_vote(self):
+        self.client.force_login(self.user)
+        resp = self.client.post(
+            reverse("core:ingest_creator"),
+            data={
+                "name": "Unvoted Artist",
+                "bio": "Bio",
+                "platform": self.plat.pk,
+                "url": "https://youtube.com/@unvotedartist",
+                "add_to_registry": "false",
+            },
+        )
+        self.assertEqual(resp.status_code, 200)
+        new_creator = Creator.objects.get(name="Unvoted Artist")
+        self.assertFalse(
+            CuratorVote.objects.filter(user=self.user, creator=new_creator).exists()
+        )
+
+    def test_scout_commit_bottom_of_stack_priority_assignment(self):
+        self.client.force_login(self.user)
+        payload = {
+            "candidates": [
+                {
+                    "name": "Scout Batch 1",
+                    "bio": "Bio 1",
+                    "avatar_url": "",
+                    "pillar": "music",
+                    "tags": [],
+                    "links": [
+                        {
+                            "url": "https://youtube.com/@scoutbatch1",
+                            "platform_slug": "youtube",
+                            "handle_display": "@scoutbatch1",
+                            "selected": True,
+                        }
+                    ],
+                },
+                {
+                    "name": "Scout Batch 2",
+                    "bio": "Bio 2",
+                    "avatar_url": "",
+                    "pillar": "music",
+                    "tags": [],
+                    "links": [
+                        {
+                            "url": "https://youtube.com/@scoutbatch2",
+                            "platform_slug": "youtube",
+                            "handle_display": "@scoutbatch2",
+                            "selected": True,
+                        }
+                    ],
+                },
+            ]
+        }
+        resp = self.client.post(
+            reverse("core:scout_commit"),
+            data=json.dumps(payload),
+            content_type="application/json",
+        )
+        self.assertEqual(resp.status_code, 200)
+
+        c_scout1 = Creator.objects.get(name="Scout Batch 1")
+        c_scout2 = Creator.objects.get(name="Scout Batch 2")
+
+        vote1 = CuratorVote.objects.get(user=self.user, creator=c_scout1)
+        vote2 = CuratorVote.objects.get(user=self.user, creator=c_scout2)
+
+        # Base had max_priority=2, so candidates get 3 and 4 sequentially
+        self.assertEqual(vote1.priority, 3)
+        self.assertEqual(vote2.priority, 4)
+
+        # Invariant: existing #1 is never displaced
+        self.assertEqual(
+            CuratorVote.objects.get(user=self.user, creator=self.c1).priority, 1
+        )
+
+
+class TransparentLeaderboardSortLensesTest(TestCase):
+    def setUp(self):
+        self.u1 = UserModel.objects.create_user("did:key:lens-u1")
+        self.u2 = UserModel.objects.create_user("did:key:lens-u2")
+        self.u3 = UserModel.objects.create_user("did:key:lens-u3")
+
+        # Star Artist: 2 votes, both #1 -> total=2, num_ones=2, conviction=4
+        self.star = Creator.objects.create(name="Star Artist")
+        CuratorVote.objects.create(user=self.u1, creator=self.star, priority=1)
+        CuratorVote.objects.create(user=self.u2, creator=self.star, priority=1)
+
+        # Mild Artist: 3 votes, 0 #1 -> total=3, num_ones=0, conviction=3
+        self.mild = Creator.objects.create(name="Mild Artist")
+        CuratorVote.objects.create(user=self.u1, creator=self.mild, priority=2)
+        CuratorVote.objects.create(user=self.u2, creator=self.mild, priority=3)
+        CuratorVote.objects.create(user=self.u3, creator=self.mild, priority=4)
+
+    def test_conviction_sort_double_weights_number_one_placements(self):
+        # On total votes: Mild (3) beats Star (2)
+        resp_total = self.client.get(reverse("core:leaderboard") + "?sort=total")
+        creators_total = resp_total.context["creators"]
+        self.assertEqual(creators_total[0]["name"], "Mild Artist")
+        self.assertEqual(creators_total[1]["name"], "Star Artist")
+
+        # On conviction: Star (2 total + 2 #1 = 4) beats Mild (3 total + 0 #1 = 3)
+        resp_conv = self.client.get(reverse("core:leaderboard") + "?sort=conviction")
+        creators_conv = resp_conv.context["creators"]
+        self.assertEqual(creators_conv[0]["name"], "Star Artist")
+        self.assertEqual(creators_conv[0]["conviction_score"], 4)
+        self.assertEqual(creators_conv[1]["name"], "Mild Artist")
+        self.assertEqual(creators_conv[1]["conviction_score"], 3)
+
+    def test_dominance_sort_orders_two_votes_ahead_of_single_vote_ties(self):
+        # Create a single-vote 100% dominance creator
+        solo = Creator.objects.create(name="Solo Artist")
+        CuratorVote.objects.create(user=self.u3, creator=solo, priority=1)
+
+        # Star Artist has 2 votes, 2 #1s -> 100%
+        # Solo Artist has 1 vote, 1 #1 -> 100%
+        # Star Artist (2 votes) must be ordered ahead of single-vote tie Solo Artist
+        resp_dom = self.client.get(reverse("core:leaderboard") + "?sort=dominance")
+        creators_dom = resp_dom.context["creators"]
+        names = [c["name"] for c in creators_dom]
+        star_idx = names.index("Star Artist")
+        solo_idx = names.index("Solo Artist")
+        self.assertLess(star_idx, solo_idx)
+
+    def test_leaderboard_renders_transparent_sort_pills(self):
+        resp = self.client.get(reverse("core:leaderboard"))
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "Most Rated")
+        self.assertContains(resp, "⚡ Conviction")
+        self.assertContains(resp, "#1 Share %")
+        self.assertContains(resp, "🔥 Velocity")
+
+
+
 
 
 

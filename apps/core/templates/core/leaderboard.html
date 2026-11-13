@@ -29,22 +29,26 @@
 
     <!-- Sort Selector Track -->
     <div class="flex flex-wrap items-center gap-1.5 text-xs font-mono">
-      <span class="text-slate-400 dark:text-slate-500 mr-1">SORT:</span>
+      <span class="text-slate-400 dark:text-slate-500 mr-1">Sort:</span>
       <a href="?{% if active_tag_slug %}tag={{ active_tag_slug }}&{% elif active_pillar_slug %}pillar={{ active_pillar_slug }}&{% elif active_subject_slug %}subject={{ active_subject_slug }}&{% endif %}sort=total{% if active_view == "registry" %}&view=registry{% endif %}"
+         title="Most Rated: Total regional curator votes (1 vote = 1 pt)"
          class="px-2.5 py-1 rounded transition-colors {% if active_sort == "total" %}bg-emerald-500 text-white font-bold dark:bg-emerald-500/20 dark:text-emerald-400 dark:border dark:border-emerald-500/40{% else %}bg-slate-200/70 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border border-slate-300/80 dark:border-slate-700{% endif %}">
-        total
+        Most Rated
       </a>
-      <a href="?{% if active_tag_slug %}tag={{ active_tag_slug }}&{% elif active_pillar_slug %}pillar={{ active_pillar_slug }}&{% elif active_subject_slug %}subject={{ active_subject_slug }}&{% endif %}sort=velocity{% if active_view == "registry" %}&view=registry{% endif %}"
-         class="px-2.5 py-1 rounded transition-colors {% if active_sort == "velocity" %}bg-emerald-500 text-white font-bold dark:bg-emerald-500/20 dark:text-emerald-400 dark:border dark:border-emerald-500/40{% else %}bg-slate-200/70 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border border-slate-300/80 dark:border-slate-700{% endif %}">
-        velocity
-      </a>
-      <a href="?{% if active_tag_slug %}tag={{ active_tag_slug }}&{% elif active_pillar_slug %}pillar={{ active_pillar_slug }}&{% elif active_subject_slug %}subject={{ active_subject_slug }}&{% endif %}sort=top_slots{% if active_view == "registry" %}&view=registry{% endif %}"
-         class="px-2.5 py-1 rounded transition-colors {% if active_sort == "top_slots" %}bg-emerald-500 text-white font-bold dark:bg-emerald-500/20 dark:text-emerald-400 dark:border dark:border-emerald-500/40{% else %}bg-slate-200/70 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border border-slate-300/80 dark:border-slate-700{% endif %}">
-        top_slots
+      <a href="?{% if active_tag_slug %}tag={{ active_tag_slug }}&{% elif active_pillar_slug %}pillar={{ active_pillar_slug }}&{% elif active_subject_slug %}subject={{ active_subject_slug }}&{% endif %}sort=conviction{% if active_view == "registry" %}&view=registry{% endif %}"
+         title="Conviction Discovery: total_regional_votes + num_one_placements (where #1 placements double-weight an artist's checkmark score)"
+         class="px-2.5 py-1 rounded transition-colors {% if active_sort == "conviction" %}bg-emerald-500 text-white font-bold dark:bg-emerald-500/20 dark:text-emerald-400 dark:border dark:border-emerald-500/40{% else %}bg-slate-200/70 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border border-slate-300/80 dark:border-slate-700{% endif %}">
+        ⚡ Conviction
       </a>
       <a href="?{% if active_tag_slug %}tag={{ active_tag_slug }}&{% elif active_pillar_slug %}pillar={{ active_pillar_slug }}&{% elif active_subject_slug %}subject={{ active_subject_slug }}&{% endif %}sort=dominance{% if active_view == "registry" %}&view=registry{% endif %}"
+         title="#1 Share %: num_one_placements / total_regional_votes (ordering creators with >= 2 votes ahead of single-vote ties)"
          class="px-2.5 py-1 rounded transition-colors {% if active_sort == "dominance" %}bg-emerald-500 text-white font-bold dark:bg-emerald-500/20 dark:text-emerald-400 dark:border dark:border-emerald-500/40{% else %}bg-slate-200/70 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border border-slate-300/80 dark:border-slate-700{% endif %}">
-        dominance
+        #1 Share %
+      </a>
+      <a href="?{% if active_tag_slug %}tag={{ active_tag_slug }}&{% elif active_pillar_slug %}pillar={{ active_pillar_slug }}&{% elif active_subject_slug %}subject={{ active_subject_slug }}&{% endif %}sort=velocity{% if active_view == "registry" %}&view=registry{% endif %}"
+         title="Velocity: Total global curator votes across all regional footprints (formula: vote_count)"
+         class="px-2.5 py-1 rounded transition-colors {% if active_sort == "velocity" %}bg-emerald-500 text-white font-bold dark:bg-emerald-500/20 dark:text-emerald-400 dark:border dark:border-emerald-500/40{% else %}bg-slate-200/70 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border border-slate-300/80 dark:border-slate-700{% endif %}">
+        🔥 Velocity
       </a>
 
       {% if active_view == "registry" and is_authenticated %}
@@ -89,6 +93,7 @@
           data-creator-geo="{{ active_footprint }}"
           data-num-ones="{{ c.num_one_placements }}"
           data-total-regional="{{ c.total_regional_votes }}"
+          data-conviction="{{ c.conviction_score }}"
           data-prev-priority="{{ c.priority|default:forloop.counter }}"
           class="creator-row transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/40 {% if c.checked %}hl-local bg-emerald-500/10 dark:bg-emerald-950/20{% endif %}"
         >
@@ -434,6 +439,12 @@
         <div class="flex flex-col gap-1 min-w-[200px] flex-1">
           <label for="id_url" class="text-[11px] text-slate-500 dark:text-slate-400">Profile URL</label>
           <input type="url" name="url" id="id_url" maxlength="2048" required class="bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded px-2.5 py-1.5 text-xs focus:outline-none focus:border-emerald-500">
+        </div>
+        <div class="flex items-center gap-1.5 self-center pb-1">
+          <label class="flex items-center gap-1.5 text-xs text-slate-700 dark:text-slate-300 cursor-pointer select-none" title="Automatically add to your personal registry at the bottom of your priority stack">
+            <input type="checkbox" name="add_to_registry" id="id_add_to_registry" value="true" checked class="accent-emerald-500 w-3.5 h-3.5 rounded cursor-pointer">
+            <span class="text-[11px] text-emerald-600 dark:text-emerald-400 font-bold">[✓] Add to My Registry</span>
+          </label>
         </div>
         <button type="submit" class="bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs px-4 py-2 rounded transition-colors cursor-pointer">Submit</button>
       </form>
@@ -809,7 +820,13 @@
         .then(function(r) { return r.json().then(function(d) { return { status: r.status, data: d }; }); })
         .then(function(res) {
           if (res.data.valid) {
-            ingestFeedback.textContent = "Creator \"" + res.data.name + "\" submitted (pending review).";
+            var msg = 'Creator "' + res.data.name + '" submitted';
+            if (res.data.voted) {
+              msg += ' and added to your registry.';
+            } else {
+              msg += ' (pending review).';
+            }
+            ingestFeedback.textContent = msg;
             ingestFeedback.className = "text-xs mt-2 font-mono text-emerald-600 dark:text-emerald-400";
             ingestFeedback.classList.remove("hidden");
             ingestForm.reset();
