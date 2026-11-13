@@ -128,6 +128,61 @@ Current state: `apps/core/auth_pkce.py` with zero-secret `PKCEAuthenticationBack
   - **79 / 79 tests passing** (`uv run python manage.py test apps.core`).
   - **0 ruff lint errors** (`uv run ruff check .`).
 
+---
+
+## Phase 8 — Smart Creator Scout & Phase 6 Curator Milestones (Upcoming Blueprint)
+*Governed by [`docs/SMART_SCOUT_AND_PHASE6_SPEC.md`](docs/SMART_SCOUT_AND_PHASE6_SPEC.md)*
+
+### Milestone 6A: Priority Sequencer & Nostr 30024 Export
+- [ ] **Baseline Template Path Alignment**:
+  - Configure `TEMPLATES[0]["DIRS"] = [BASE_DIR / "templates"]` in `config/settings.py` so canonical `templates/includes/_persona_enclave.html` is resolved, returning test suite to 100% green (79/79 passing).
+- [ ] **Priority Sequencer Controls (`?view=registry`)**:
+  - Verify drag-and-drop handles and accessible `[ ▲ ]` / `[ ▼ ]` controls in `leaderboard.html`.
+  - Ensure priority normalization updates `CuratorVote.priority` (`1..N`) via atomic transaction `POST /registry/reorder/`.
+  - Implement client-side dynamic recalculation of `#1` Dominance Ratios with `.flash-row` animation upon priority mutation.
+- [ ] **Nostr Kind 30024 Polish**:
+  - Verify `GET /export/?format=nostr_30024` returns valid NIP-33 event structure with `["creator", id, name, priority]` tags.
+
+### Milestone 6B: Public Curator Permalinks & OG Cards
+- [ ] **Public Roster URL Routing**:
+  - Implement `/@<str:handle>` and `/u/<path:did>` routing in `apps/core/urls.py` dispatching to `CuratorPublicRosterView`.
+  - Support sovereign DID resolution (`did:key:...`, `nostr:...`, or `user.username`).
+- [ ] **Public Read-Only Curation Template**:
+  - Build public curator page rendering curator's ranked list (`priority` ascending).
+  - Add multi-dimensional filtering by pillar (`?pillar=<slug>`) and niche tags (`?tag=<slug>`).
+  - Render curator profile header: avatar, blossom badge, DID, total curated count, and Nostr export button.
+- [ ] **Social Unfurling Open Graph / Twitter Cards**:
+  - Inject dynamic `<meta>` tags in `<head>`: `og:title`, `og:description` ("1. <Creator1> · 2. <Creator2> · 3. <Creator3>..."), `og:type="profile"`, `og:url`, `og:image`.
+  - Render Twitter card tags (`twitter:card="summary_large_image"`).
+- [ ] **Lazy-Loaded Dossier Previews**:
+  - Add lazy-loaded iframe embeds for YouTube (`youtube-nocookie.com`), Bandcamp, SoundCloud, and Spotify inside dossier drawer (`<tr class="drawer-panel">`).
+  - Gated by user drawer expansion or explicit click with strict `sandbox` and `loading="lazy"` attributes.
+
+### Milestone 6C: Deterministic Link Harvester & Smart Scout Drawer
+- [ ] **Deterministic Harvester Engine (`apps/core/harvester.py`)**:
+  - Implement SSRF-safe HTTP client (private subnet blocking, 3.0s timeout, max 512KB payload, max 3 redirects).
+  - Extract outbound links, `<a rel="me">` claims, and Schema.org JSON-LD `sameAs` from seed pages.
+  - Integrate MusicBrainz API and Odesli/Songlink API for cross-platform music ID resolution.
+  - Implement reachability probe verifying link liveness before candidate staging.
+- [ ] **Grounded LLM Extractor (`apps/core/scout.py`)**:
+  - Create pluggable provider adapter supporting `SCOUT_LLM_BASE_URL`, `SCOUT_LLM_API_KEY`, and `SCOUT_LLM_MODEL` (Gemini, OpenAI-compatible, Ollama).
+  - Formulate strict grounding system prompt that strictly forbids unharvested URL generation.
+  - Implement hard validator gate pruning any LLM candidate URL absent from harvested set.
+  - Align primary pillar and niche tags with `SubjectTag` records (`PILLAR`, `SUBGENRE`, `NICHE`).
+- [ ] **Interactive Staged Review & Duplicate Enrichment Gate**:
+  - Add interactive Scout preview drawer allowing curators to check/uncheck candidate links, edit bio, and select tags.
+  - Implement deduplication logic against `SocialLink.objects.filter(url=...)` and `Creator.objects.filter(...)`.
+  - Auto-enrich existing `Creator` records by merging newly found platform links (`uq_social_link_per_creator`), or create new `Creator` with initial `CuratorVote`.
+
+### Milestone 6D: Batch 50 Scout Queue
+- [ ] **Batch Input Parser & Queue**:
+  - Support newline-delimited batch submissions up to 50 items (`Name | Context | Seed URL`).
+  - Provide asynchronous / debounced client-side harvesting queue with progress indicators (`[Harvesting 3/50...]`).
+- [ ] **Bulk Staged Review & Ingest**:
+  - Staged review list allowing curators to batch-approve or individually tune harvested creators before commit.
+  - Rate-limit handling and backoff on third-party APIs during batch harvest runs.
+
+
 
 
 
