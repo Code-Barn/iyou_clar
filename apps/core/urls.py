@@ -25,6 +25,11 @@ urlpatterns = [
         name="claim_nostr",
     ),
     path("creator/<uuid:creator_id>/verify/", views.VerifyView.as_view(), name="verify"),
+    path(
+        "creator/<uuid:creator_id>/lineage/",
+        views.CreatorLineageUpdateView.as_view(),
+        name="creator_lineage_update",
+    ),
     path("export/", views.ExportRegistryView.as_view(), name="export_registry"),
     # Public Curator Rosters (Milestone 6B)
     path(
