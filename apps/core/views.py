@@ -887,10 +887,11 @@ class CreatorLineageUpdateView(LoginRequiredMixin, View):
             lifecycle_status = data.get("lifecycle_status")
             valid_statuses = dict(Creator.LIFECYCLE_STATUS_CHOICES)
             if lifecycle_status not in valid_statuses:
+                choices_str = ", ".join(valid_statuses.keys())
                 return JsonResponse(
                     {
                         "valid": False,
-                        "error": f"Invalid lifecycle_status. Choices: {list(valid_statuses.keys())}",
+                        "error": f"Invalid lifecycle_status. Choices: {choices_str}",
                     },
                     status=400,
                 )

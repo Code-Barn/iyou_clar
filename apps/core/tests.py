@@ -2566,6 +2566,172 @@ class CreatorLifecycleAndLineageTest(TestCase):
         self.assertEqual(data["lineage"]["successor_to"]["name"], "Founder Creator")
         self.assertEqual(data["lineage"]["successor_to"]["lifecycle_status"], "IN_MEMORIAM")
 
+    def test_creator_manifest_by_handle_unified_fields(self):
+        founder = Creator.objects.create(
+            name="Ancient Maestro",
+            entity_kind="INDIVIDUAL",
+            lifecycle_status="IN_MEMORIAM",
+        )
+        band = Creator.objects.create(
+            name="Cosmic Ensemble",
+            entity_kind="GROUP_ENSEMBLE",
+            lifecycle_status="ACTIVE",
+            successor_to=founder,
+        )
+        member1 = Creator.objects.create(
+            name="Synthesizer Lead",
+            entity_kind="INDIVIDUAL",
+            lifecycle_status="ACTIVE",
+        )
+        band.members.add(member1)
+
+        platform, _ = SocialPlatform.objects.get_or_create(
+            slug="youtube",
+            defaults={
+                "label": "YouTube",
+                "icon_slug": "youtube",
+                "order_rank": 1,
+            },
+        )
+        SocialLink.objects.create(
+            creator=band,
+            platform=platform,
+            url="https://youtube.com/@cosmicensemble",
+            handle_display="@cosmicensemble",
+            is_primary=True,
+        )
+
+        resp = self.client.get("/api/v1/creators/by-handle/@cosmicensemble/manifest.json")
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+
+        self.assertEqual(data.get("entity_kind"), "GROUP_ENSEMBLE")
+        self.assertEqual(data.get("lifecycle_status"), "ACTIVE")
+        self.assertIn("lineage", data)
+        self.assertEqual(data["lineage"]["successor_to"]["id"], str(founder.id))
+        self.assertEqual(len(data["lineage"]["members"]), 1)
+        self.assertEqual(data["lineage"]["members"][0]["id"], str(member1.id))
+        self.assertIn("platforms", data)
+        self.assertEqual(data["platforms"][0]["platform_slug"], "youtube")
+        self.assertIn("curation", data)
+
+    def test_cross_satellite_jump_links_in_drawer(self):
+        yt_platform, _ = SocialPlatform.objects.get_or_create(
+            slug="youtube",
+            defaults={"label": "YouTube", "icon_slug": "youtube", "order_rank": 10},
+        )
+        video_creator = Creator.objects.create(
+            name="Video Broadcaster",
+            entity_kind="SHOW_BRAND",
+            lifecycle_status="ACTIVE",
+        )
+        SocialLink.objects.create(
+            creator=video_creator,
+            platform=yt_platform,
+            url="https://youtube.com/@videocaster",
+            handle_display="@videocaster",
+            is_primary=True,
+        )
+
+        art_tag = SubjectTag.objects.create(
+            label="Visual Arts",
+            slug="visual-arts",
+            tier="PILLAR",
+        )
+        art_creator = Creator.objects.create(
+            name="Canvas Painter",
+            entity_kind="INDIVIDUAL",
+            lifecycle_status="ACTIVE",
+        )
+        art_creator.tags.add(art_tag)
+
+        _ = Creator.objects.create(
+            name="Historic Legend",
+            entity_kind="INDIVIDUAL",
+            lifecycle_status="IN_MEMORIAM",
+        )
+
+        resp = self.client.get(reverse("core:leaderboard"))
+        self.assertEqual(resp.status_code, 200)
+        content = resp.content.decode("utf-8")
+
+        self.assertIn("[ 📺 Open Channel on iyou_show ↗ ]", content)
+        self.assertIn("https://show.iyou.me/@videocaster", content)
+
+        self.assertIn("[ 🖼️ View Gallery on iyou_muse ↗ ]", content)
+        self.assertIn("https://muse.iyou.me/@canvas-painter", content)
+
+        self.assertIn("[ 🕯️ Memorial on iyou_life ↗ ]", content)
+        self.assertIn("https://life.iyou.me", content)
+
+    def test_creator_lineage_update_permissions_and_mutation(self):
+        staff_user = UserModel.objects.create_user("staff-lineage", is_staff=True)
+        normal_user = UserModel.objects.create_user("normal-curator", is_staff=False)
+        claimed_user = UserModel.objects.create_user("owner-user", is_staff=False)
+
+        c1 = Creator.objects.create(
+            name="Main Broadcast",
+            entity_kind="INDIVIDUAL",
+            lifecycle_status="ACTIVE",
+            claimed_by_did=claimed_user.username,
+            is_verified=True,
+        )
+        c2 = Creator.objects.create(
+            name="Predecessor Show",
+            entity_kind="SHOW_BRAND",
+            lifecycle_status="DEFUNCT_ARCHIVAL",
+        )
+        c3 = Creator.objects.create(
+            name="Ensemble Musician",
+            entity_kind="INDIVIDUAL",
+            lifecycle_status="ACTIVE",
+        )
+
+        url = reverse("core:creator_lineage_update", kwargs={"creator_id": c1.pk})
+
+        # 1. Unauthenticated -> 302 redirect
+        resp = self.client.post(url, {"entity_kind": "SHOW_BRAND"})
+        self.assertEqual(resp.status_code, 302)
+
+        # 2. Non-staff, non-owner -> 403 Forbidden
+        self.client.force_login(normal_user)
+        resp = self.client.post(url, {"entity_kind": "SHOW_BRAND"})
+        self.assertEqual(resp.status_code, 403)
+
+        # 3. Verified owner of ACTIVE creator -> Allowed
+        self.client.force_login(claimed_user)
+        payload = {
+            "entity_kind": "SHOW_BRAND",
+            "lifecycle_status": "ACTIVE",
+            "successor_to_id": str(c2.pk),
+            "member_ids": [str(c3.pk)],
+        }
+        resp = self.client.post(url, data=payload, content_type="application/json")
+        self.assertEqual(resp.status_code, 200)
+        c1.refresh_from_db()
+        self.assertEqual(c1.entity_kind, "SHOW_BRAND")
+        self.assertEqual(c1.successor_to, c2)
+        self.assertEqual(list(c1.members.all()), [c3])
+
+        # 4. Self as successor rejected with 400
+        self.client.force_login(staff_user)
+        bad_payload = {"successor_to_id": str(c1.pk)}
+        resp = self.client.post(url, data=bad_payload, content_type="application/json")
+        self.assertEqual(resp.status_code, 400)
+
+        # 5. Staff user can mutate lifecycle_status to IN_MEMORIAM and remove successor
+        staff_payload = {
+            "lifecycle_status": "IN_MEMORIAM",
+            "successor_to_id": "",
+            "member_ids": [],
+        }
+        resp = self.client.post(url, data=staff_payload, content_type="application/json")
+        self.assertEqual(resp.status_code, 200)
+        c1.refresh_from_db()
+        self.assertEqual(c1.lifecycle_status, "IN_MEMORIAM")
+        self.assertIsNone(c1.successor_to)
+        self.assertEqual(c1.members.count(), 0)
+
 
 
 
