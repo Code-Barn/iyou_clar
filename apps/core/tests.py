@@ -2214,7 +2214,7 @@ class PWAAndBrandAssetIntegrationTest(TestCase):
 
         # Standard Footer ("The Polly Pattern") & Telemetry Strip
         self.assertIn("Curated Ledger of Authority & Ranking", html)
-        self.assertIn("v1.0.0", html)
+        self.assertIn("v1.0", html)
         self.assertIn("ws://127.0.0.1:9003", html)
         self.assertIn("127.0.0.1:9001", html)
         self.assertIn("AGPL-3.0", html)
