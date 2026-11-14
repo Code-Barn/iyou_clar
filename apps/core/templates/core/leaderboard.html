@@ -1028,6 +1028,65 @@
       });
     }
 
+    /* ---- Lineage Editor Toggle & AJAX Submit ---- */
+    document.querySelectorAll(".lineage-toggle-btn").forEach(function(btn) {
+      btn.addEventListener("click", function(e) {
+        e.stopPropagation();
+        var targetId = this.dataset.target;
+        var panel = document.getElementById(targetId);
+        if (panel) {
+          panel.classList.toggle("hidden");
+        }
+      });
+    });
+
+    document.querySelectorAll(".lineage-update-form").forEach(function(form) {
+      form.addEventListener("submit", function(e) {
+        e.preventDefault();
+        var cid = this.dataset.creatorId;
+        var fd = new FormData(this);
+        var feedback = this.querySelector(".lineage-feedback");
+
+        var payload = {
+          entity_kind: fd.get("entity_kind"),
+          lifecycle_status: fd.get("lifecycle_status"),
+          successor_to_id: fd.get("successor_to_id") || "",
+          member_ids: fd.getAll("member_ids")
+        };
+
+        fetch("/creator/" + cid + "/lineage/", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-CSRFToken": csrfToken
+          },
+          body: JSON.stringify(payload)
+        })
+        .then(function(r) { return r.json(); })
+        .then(function(res) {
+          if (res.valid) {
+            showToast("\u25cf Lineage updated for " + res.name);
+            if (feedback) {
+              feedback.textContent = "Saved!";
+              feedback.className = "lineage-feedback text-xs font-mono text-emerald-600 dark:text-emerald-400";
+            }
+            setTimeout(function() { window.location.reload(); }, 600);
+          } else {
+            if (feedback) {
+              feedback.textContent = res.error || "Update failed";
+              feedback.className = "lineage-feedback text-xs font-mono text-rose-500";
+            }
+          }
+        })
+        .catch(function() {
+          if (feedback) {
+            feedback.textContent = "Network error";
+            feedback.className = "lineage-feedback text-xs font-mono text-rose-500";
+          }
+        });
+      });
+    });
+
     /* ---- Lazy-Loaded Media Previews ---- */
     document.querySelectorAll(".load-preview-btn").forEach(function(btn) {
       btn.addEventListener("click", function(e) {
