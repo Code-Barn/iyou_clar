@@ -335,18 +335,7 @@ class LeaderboardView(TemplateView):
                 "preview": get_creator_preview(
                     c.social_links.select_related("platform").all()
                 ),
-                "social_links": [
-                    {
-                        "platform__label": link.platform.label,
-                        "platform__slug": link.platform.slug,
-                        "platform__icon_slug": link.platform.icon_slug,
-                        "url": link.url,
-                        "handle_display": link.handle_display,
-                        "is_primary": link.is_primary,
-                        "is_verified": link.is_verified,
-                    }
-                    for link in c.social_links.select_related("platform").all()
-                ],
+                "social_links": social_links_data,
                 "tags": c_tags_serialized,
                 "categories": list(
                     c.categories.values("label", "slug")
@@ -368,6 +357,21 @@ class LeaderboardView(TemplateView):
         ctx["active_view"] = view_mode
         ctx["active_footprint"] = active_footprint
         ctx["active_lifecycle"] = lifecycle
+        ctx["show_base_url"] = getattr(
+            settings, "SHOW_BASE_URL", "https://show.iyou.me"
+        ).rstrip("/")
+        ctx["muse_base_url"] = getattr(
+            settings, "MUSE_BASE_URL", "https://muse.iyou.me"
+        ).rstrip("/")
+        ctx["life_base_url"] = getattr(
+            settings, "LIFE_BASE_URL", "https://life.iyou.me"
+        ).rstrip("/")
+        if self.request.user.is_staff:
+            ctx["all_creators_options"] = list(
+                Creator.objects.values("id", "name").order_by("name")
+            )
+        else:
+            ctx["all_creators_options"] = []
         return ctx
 
 
@@ -858,11 +862,14 @@ class CuratorPublicRosterView(TemplateView):
 
         votes_qs = (
             CuratorVote.objects.filter(user=curator_user)
-            .select_related("creator")
+            .select_related("creator__successor_to")
             .prefetch_related(
                 "creator__tags",
                 "creator__categories",
                 "creator__social_links__platform",
+                "creator__successors",
+                "creator__members",
+                "creator__ensembles",
             )
         )
 
@@ -897,9 +904,76 @@ class CuratorPublicRosterView(TemplateView):
             one_v = stats.one_votes if stats else (1 if v.priority == 1 else 0)
             dom_ratio = round((one_v * 100.0) / total_v, 2) if total_v > 0 else 0.0
 
+            social_links_data = [
+                {
+                    "platform__label": link.platform.label,
+                    "platform__slug": link.platform.slug,
+                    "platform__icon_slug": link.platform.icon_slug,
+                    "url": link.url,
+                    "handle_display": link.handle_display,
+                    "is_primary": link.is_primary,
+                    "is_verified": link.is_verified,
+                }
+                for link in c.social_links.select_related("platform").all()
+            ]
+            video_slugs = {"youtube", "odysee", "rumble", "blossom_mirror", "blossom"}
+            has_video = any(sl["platform__slug"] in video_slugs for sl in social_links_data)
+            art_keywords = ("visual", "art", "photography", "dance")
+            tag_slugs_and_labels = [f"{t.slug} {t.label}".lower() for t in c.tags.all()] + [
+                f"{cat.slug} {cat.label}".lower() for cat in c.categories.all()
+            ]
+            has_art = bool(c.avatar_blossom_hash) or any(
+                any(kw in s for kw in art_keywords) for s in tag_slugs_and_labels
+            )
+
             creators_list.append({
                 "id": c.id,
                 "name": c.name,
+                "entity_kind": c.entity_kind,
+                "entity_kind_display": c.get_entity_kind_display(),
+                "lifecycle_status": c.lifecycle_status,
+                "lifecycle_status_display": c.get_lifecycle_status_display(),
+                "successor_to": (
+                    {
+                        "id": str(c.successor_to.pk),
+                        "name": c.successor_to.name,
+                        "entity_kind": c.successor_to.entity_kind,
+                        "lifecycle_status": c.successor_to.lifecycle_status,
+                    }
+                    if c.successor_to
+                    else None
+                ),
+                "successors": [
+                    {
+                        "id": str(s.pk),
+                        "name": s.name,
+                        "entity_kind": s.entity_kind,
+                        "lifecycle_status": s.lifecycle_status,
+                    }
+                    for s in c.successors.all()
+                ],
+                "members": [
+                    {
+                        "id": str(m.pk),
+                        "name": m.name,
+                        "entity_kind": m.entity_kind,
+                        "lifecycle_status": m.lifecycle_status,
+                    }
+                    for m in c.members.all()
+                ],
+                "ensembles": [
+                    {
+                        "id": str(e.pk),
+                        "name": e.name,
+                        "entity_kind": e.entity_kind,
+                        "lifecycle_status": e.lifecycle_status,
+                    }
+                    for e in c.ensembles.all()
+                ],
+                "member_ids_list": [str(m.pk) for m in c.members.all()],
+                "slug_or_handle": c.slug_or_handle,
+                "has_video_links": has_video,
+                "has_art_media": has_art,
                 "bio": c.bio,
                 "avatar_url": c.avatar_url,
                 "avatar_blossom_hash": c.avatar_blossom_hash,
@@ -914,18 +988,7 @@ class CuratorPublicRosterView(TemplateView):
                 ),
                 "tags": list(c.tags.all()),
                 "categories": list(c.categories.all()),
-                "social_links": [
-                    {
-                        "platform__label": link.platform.label,
-                        "platform__slug": link.platform.slug,
-                        "platform__icon_slug": link.platform.icon_slug,
-                        "url": link.url,
-                        "handle_display": link.handle_display,
-                        "is_primary": link.is_primary,
-                        "is_verified": link.is_verified,
-                    }
-                    for link in c.social_links.all()
-                ],
+                "social_links": social_links_data,
             })
 
         top_picks = [c["name"] for c in creators_list[:3]]
@@ -957,7 +1020,144 @@ class CuratorPublicRosterView(TemplateView):
         ctx["og_type"] = "profile"
         ctx["og_url"] = self.request.build_absolute_uri()
         ctx["og_image"] = getattr(curator_user, "avatar_url", "")
+        ctx["show_base_url"] = getattr(
+            settings, "SHOW_BASE_URL", "https://show.iyou.me"
+        ).rstrip("/")
+        ctx["muse_base_url"] = getattr(
+            settings, "MUSE_BASE_URL", "https://muse.iyou.me"
+        ).rstrip("/")
+        ctx["life_base_url"] = getattr(
+            settings, "LIFE_BASE_URL", "https://life.iyou.me"
+        ).rstrip("/")
+        if self.request.user.is_staff:
+            ctx["all_creators_options"] = list(
+                Creator.objects.values("id", "name").order_by("name")
+            )
+        else:
+            ctx["all_creators_options"] = []
         return ctx
+
+
+def build_creator_manifest_payload(creator, request=None):
+    """Builds unified OMNI-CREATOR-SPEC manifest payload for a creator."""
+    primary_link = (
+        creator.social_links.filter(is_primary=True).first()
+        or creator.social_links.first()
+    )
+    derived_handle = (
+        primary_link.handle_display
+        if (primary_link and primary_link.handle_display)
+        else f"@{creator.name.lower().replace(' ', '')}"
+    )
+    if not derived_handle.startswith("@"):
+        derived_handle = f"@{derived_handle}"
+
+    nostr_pubkey = None
+    did = creator.claimed_by_did
+    if did:
+        if did.startswith("nostr:"):
+            nostr_pubkey = did.removeprefix("nostr:")
+        elif did.startswith("npub1"):
+            try:
+                nostr_pubkey = decode_npub(did)
+            except Exception:
+                nostr_pubkey = None
+        elif len(did) == 64 and all(c in "0123456789abcdefABCDEF" for c in did):
+            nostr_pubkey = did.lower()
+
+    pillar_tag = creator.tags.filter(tier="PILLAR").first()
+    subgenre_tag = creator.tags.filter(tier="SUBGENRE").first()
+    consensus_tags = list(
+        creator.get_consensus_tags().values_list("slug", flat=True)
+    )
+
+    total_curators = creator.votes.count()
+    one_votes = creator.votes.filter(priority=1).count()
+    dominance_ratio = (
+        round(one_votes / total_curators, 4) if total_curators > 0 else 0.0
+    )
+
+    lineage_data = {
+        "successor_to": (
+            {
+                "id": str(creator.successor_to.id),
+                "name": creator.successor_to.name,
+                "entity_kind": creator.successor_to.entity_kind,
+                "lifecycle_status": creator.successor_to.lifecycle_status,
+            }
+            if creator.successor_to
+            else None
+        ),
+        "successors": [
+            {
+                "id": str(s.id),
+                "name": s.name,
+                "entity_kind": s.entity_kind,
+                "lifecycle_status": s.lifecycle_status,
+            }
+            for s in creator.successors.all()
+        ],
+        "members": [
+            {
+                "id": str(m.id),
+                "name": m.name,
+                "entity_kind": m.entity_kind,
+                "lifecycle_status": m.lifecycle_status,
+            }
+            for m in creator.members.all()
+        ],
+        "ensembles": [
+            {
+                "id": str(e.id),
+                "name": e.name,
+                "entity_kind": e.entity_kind,
+                "lifecycle_status": e.lifecycle_status,
+            }
+            for e in creator.ensembles.all()
+        ],
+    }
+
+    manifest = {
+        "version": "1.0.0",
+        "entity_kind": creator.entity_kind,
+        "lifecycle_status": creator.lifecycle_status,
+        "lineage": lineage_data,
+        "creator": {
+            "id": str(creator.id),
+            "handle": derived_handle,
+            "canonical_name": creator.name,
+            "entity_kind": creator.entity_kind,
+            "lifecycle_status": creator.lifecycle_status,
+            "lineage": lineage_data,
+            "did": creator.claimed_by_did,
+            "nostr_pubkey": nostr_pubkey,
+            "is_verified": creator.is_verified,
+            "avatar": {
+                "blossom_sha256": creator.avatar_blossom_hash or "",
+                "fallback_url": creator.avatar_url or "",
+            },
+            "taxonomy": {
+                "pillar": pillar_tag.slug if pillar_tag else None,
+                "subgenre": subgenre_tag.slug if subgenre_tag else None,
+                "consensus_tags": consensus_tags,
+            },
+        },
+        "platforms": [
+            {
+                "platform_slug": sl.platform.slug,
+                "is_primary": sl.is_primary,
+                "is_verified": sl.is_verified,
+                "url": sl.url,
+                "handle_display": sl.handle_display,
+            }
+            for sl in creator.social_links.select_related("platform").all()
+        ],
+        "curation": {
+            "total_attested_curators": total_curators,
+            "dominance_ratio": dominance_ratio,
+        },
+    }
+    return manifest
 
 
 class CreatorManifestView(View):
@@ -966,8 +1166,15 @@ class CreatorManifestView(View):
         if creator_id:
             creator = (
                 Creator.objects.filter(pk=creator_id)
+                .select_related("successor_to")
                 .prefetch_related(
-                    "social_links__platform", "tags", "categories", "votes"
+                    "social_links__platform",
+                    "tags",
+                    "categories",
+                    "votes",
+                    "successors",
+                    "members",
+                    "ensembles",
                 )
                 .first()
             )
@@ -992,8 +1199,15 @@ class CreatorManifestView(View):
             if creator:
                 creator = (
                     Creator.objects.filter(pk=creator.pk)
+                    .select_related("successor_to")
                     .prefetch_related(
-                        "social_links__platform", "tags", "categories", "votes"
+                        "social_links__platform",
+                        "tags",
+                        "categories",
+                        "votes",
+                        "successors",
+                        "members",
+                        "ensembles",
                     )
                     .first()
                 )
@@ -1001,123 +1215,7 @@ class CreatorManifestView(View):
         if not creator:
             return JsonResponse({"error": "Creator not found"}, status=404)
 
-        primary_link = (
-            creator.social_links.filter(is_primary=True).first()
-            or creator.social_links.first()
-        )
-        derived_handle = (
-            primary_link.handle_display
-            if (primary_link and primary_link.handle_display)
-            else f"@{creator.name.lower().replace(' ', '')}"
-        )
-        if not derived_handle.startswith("@"):
-            derived_handle = f"@{derived_handle}"
-
-        nostr_pubkey = None
-        did = creator.claimed_by_did
-        if did:
-            if did.startswith("nostr:"):
-                nostr_pubkey = did.removeprefix("nostr:")
-            elif did.startswith("npub1"):
-                try:
-                    nostr_pubkey = decode_npub(did)
-                except Exception:
-                    nostr_pubkey = None
-            elif len(did) == 64 and all(c in "0123456789abcdefABCDEF" for c in did):
-                nostr_pubkey = did.lower()
-
-        pillar_tag = creator.tags.filter(tier="PILLAR").first()
-        subgenre_tag = creator.tags.filter(tier="SUBGENRE").first()
-        consensus_tags = list(
-            creator.get_consensus_tags().values_list("slug", flat=True)
-        )
-
-        total_curators = creator.votes.count()
-        one_votes = creator.votes.filter(priority=1).count()
-        dominance_ratio = (
-            round(one_votes / total_curators, 4) if total_curators > 0 else 0.0
-        )
-
-        lineage_data = {
-            "successor_to": (
-                {
-                    "id": str(creator.successor_to.id),
-                    "name": creator.successor_to.name,
-                    "entity_kind": creator.successor_to.entity_kind,
-                    "lifecycle_status": creator.successor_to.lifecycle_status,
-                }
-                if creator.successor_to
-                else None
-            ),
-            "successors": [
-                {
-                    "id": str(s.id),
-                    "name": s.name,
-                    "entity_kind": s.entity_kind,
-                    "lifecycle_status": s.lifecycle_status,
-                }
-                for s in creator.successors.all()
-            ],
-            "members": [
-                {
-                    "id": str(m.id),
-                    "name": m.name,
-                    "entity_kind": m.entity_kind,
-                    "lifecycle_status": m.lifecycle_status,
-                }
-                for m in creator.members.all()
-            ],
-            "ensembles": [
-                {
-                    "id": str(e.id),
-                    "name": e.name,
-                    "entity_kind": e.entity_kind,
-                    "lifecycle_status": e.lifecycle_status,
-                }
-                for e in creator.ensembles.all()
-            ],
-        }
-
-        manifest = {
-            "version": "1.0.0",
-            "entity_kind": creator.entity_kind,
-            "lifecycle_status": creator.lifecycle_status,
-            "lineage": lineage_data,
-            "creator": {
-                "id": str(creator.id),
-                "handle": derived_handle,
-                "canonical_name": creator.name,
-                "entity_kind": creator.entity_kind,
-                "lifecycle_status": creator.lifecycle_status,
-                "lineage": lineage_data,
-                "did": creator.claimed_by_did,
-                "nostr_pubkey": nostr_pubkey,
-                "is_verified": creator.is_verified,
-                "avatar": {
-                    "blossom_sha256": creator.avatar_blossom_hash or "",
-                    "fallback_url": creator.avatar_url or "",
-                },
-                "taxonomy": {
-                    "pillar": pillar_tag.slug if pillar_tag else None,
-                    "subgenre": subgenre_tag.slug if subgenre_tag else None,
-                    "consensus_tags": consensus_tags,
-                },
-            },
-            "platforms": [
-                {
-                    "platform_slug": sl.platform.slug,
-                    "is_primary": sl.is_primary,
-                    "is_verified": sl.is_verified,
-                    "url": sl.url,
-                    "handle_display": sl.handle_display,
-                }
-                for sl in creator.social_links.select_related("platform").all()
-            ],
-            "curation": {
-                "total_attested_curators": total_curators,
-                "dominance_ratio": dominance_ratio,
-            },
-        }
+        manifest = build_creator_manifest_payload(creator, request=request)
         return JsonResponse(manifest)
 
 
