@@ -19,27 +19,21 @@
     })();
   </script>
 
-  <!-- Tailwind CSS CDN & Safe Init Fallback -->
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script>
-    tailwind.config = {
-      darkMode: 'class',
-      theme: {
-        extend: {
-          colors: {
-            onyx: '#0B0F19',
-            emerald: {
-              300: '#6EE7B7',
-              400: '#34D399',
-              500: '#10B981',
-              600: '#059669',
-            }
-          }
-        }
-      }
-    }
-  </script>
+  <!-- Compiled Tailwind CSS & Safe Init Fallback -->
+  <link rel="stylesheet" href="{% static 'css/output.css' %}">
   {% include "core/includes/_tailwind_safe_init.html" %}
+
+  <!-- Favicon & App Icons -->
+  <link rel="icon" type="image/x-icon" href="{% static 'img/favicon.ico' %}">
+  <link rel="icon" type="image/png" href="{% static 'img/logo_square_sm.png' %}">
+  <link rel="apple-touch-icon" href="{% static 'img/icon-192.png' %}">
+
+  <!-- PWA Configuration -->
+  <meta name="theme-color" content="#10B981">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="CLAR">
+  <link rel="manifest" href="/manifest.json">
 
   {% block meta_og %}
   <meta property="og:site_name" content="CLAR — Curated Ledger of Authority & Ranking" />
@@ -70,8 +64,22 @@
     {% block content %}{% endblock %}
   </main>
 
+  <!-- Layer 3: Canonical Mascot / Brand Footer -->
+  {% include "core/includes/_footer.html" %}
+
   <!-- Theme Toggle Controller -->
   <script src="{% static 'js/theme.js' %}"></script>
+
+  <!-- Offline Service Worker Registration -->
+  <script>
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('/sw.js', { scope: '/' })
+          .catch((err) => console.debug('SW registration skipped:', err));
+      });
+    }
+  </script>
+
   {% block extra_js %}{% endblock %}
 </body>
 </html>

@@ -1,0 +1,29 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Custom Utilities & Keyframes */
+.sr-hidden {
+  display: none !important;
+}
+
+@keyframes flash-sync {
+  0% {
+    background-color: rgba(16, 185, 129, 0.25);
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+
+.flash-row {
+  animation: flash-sync 0.6s ease-out;
+}
+
+#syncToast.show {
+  opacity: 1;
+}
+
+:root {
+  --color-accent: #10B981;
+}

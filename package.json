@@ -1,0 +1,12 @@
+{
+  "name": "iyou_clar",
+  "version": "1.0.0",
+  "description": "Curated Ledger of Authority & Ranking — high-density sovereign data directory",
+  "scripts": {
+    "build:css": "tailwindcss -i ./static/css/input.css -o ./static/css/output.css --minify",
+    "watch:css": "tailwindcss -i ./static/css/input.css -o ./static/css/output.css --watch"
+  },
+  "devDependencies": {
+    "tailwindcss": "^3.4.17"
+  }
+}

@@ -1,40 +1,44 @@
 {% load static %}
-<!-- Layer 3: Canonical Mascot Footer ("The Polly Pattern" §8) -->
+<!-- Layer 3: Canonical Mascot / Brand Footer ("The Polly Pattern" §8) -->
 <footer class="mt-auto border-t border-slate-200 dark:border-gray-800/80 bg-white/50 dark:bg-[#0B0F19]/50 backdrop-blur-sm py-10 transition-colors duration-200">
   <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col items-center justify-center text-center">
 
-    <!-- Prominent Mascot Presentation -->
+    <!-- Dual Light/Dark Brand Crest Presentation -->
     <div class="relative group mb-4">
-      <img 
-        src="{% static 'img/logo_square.png' %}" 
-        alt="clar" 
-        class="h-20 w-20 sm:h-24 sm:w-24 rounded-2xl object-cover shadow-md border border-slate-200 dark:border-gray-800 group-hover:scale-105 transition-transform duration-200 select-none"
-        onerror="this.onerror=null;this.src='{% static 'img/logo_square_sm.png' %}';"
+      <!-- Light Mode Crest -->
+      <img
+        src="{% static 'img/logo_square_light.png' %}"
+        alt="CLAR Capricorn Crest"
+        class="h-20 w-20 sm:h-24 sm:w-24 rounded-2xl object-cover shadow-md border border-slate-200 dark:border-transparent block dark:hidden group-hover:scale-105 transition-transform duration-200 select-none"
+      />
+      <!-- Dark Mode Crest -->
+      <img
+        src="{% static 'img/logo_square_dark.png' %}"
+        alt="CLAR Capricorn Crest"
+        class="h-20 w-20 sm:h-24 sm:w-24 rounded-2xl object-cover shadow-lg border border-transparent dark:border-gray-800 hidden dark:block group-hover:scale-105 transition-transform duration-200 select-none"
       />
     </div>
 
-    <!-- Brand & Mission Statement -->
+    <!-- Brand Lockup & Mission Statement -->
     <div class="space-y-1 max-w-md">
       <div class="flex items-center justify-center gap-1.5 font-bold tracking-tight">
-        <span class="text-slate-400 dark:text-slate-500">iyou</span><span class="text-emerald-600 dark:text-emerald-400 font-bold tracking-tight">_clar</span>
-        <span class="text-xs font-mono font-normal px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800/60 ml-1">
-          v1.0
+        <span class="text-slate-400 dark:text-slate-500 font-medium">iyou</span><span class="text-emerald-500 dark:text-emerald-400 font-extrabold tracking-tight">_clar</span>
+        <span class="text-xs font-mono font-normal px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/60 ml-1">
+          v1.0.0
         </span>
       </div>
       <p class="text-xs font-mono text-slate-500 dark:text-slate-400">
-        Verification & Auditing Ledger
+        Curated Ledger of Authority & Ranking
       </p>
     </div>
 
-    <!-- Protocol & Network Metadata -->
+    <!-- Monospace Telemetry Strip -->
     <div class="mt-6 max-w-xl mx-auto flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-[11px] font-mono text-slate-400 dark:text-slate-500">
       <span>Relay: <span class="text-slate-600 dark:text-slate-400 font-semibold">ws://127.0.0.1:9003</span></span>
       <span>•</span>
-      <span>Enclave: <span class="text-slate-600 dark:text-slate-400 font-semibold">127.0.0.1:9001</span></span>
+      <span>Enclave Bridge: <span class="text-slate-600 dark:text-slate-400 font-semibold">127.0.0.1:9001</span></span>
       <span>•</span>
       <span>License: <span class="text-slate-600 dark:text-slate-400 font-semibold">AGPL-3.0</span></span>
-      <span>•</span>
-      <span>Blossom: <span class="text-slate-600 dark:text-slate-400 font-semibold">cdn.iyou.me</span></span>
     </div>
 
   </div>

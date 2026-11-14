@@ -1,0 +1,335 @@
+{% load static %}
+<script>
+  window.CURRENT_SESSION_DID = "{{ current_session_did|default:user.username|escapejs }}";
+  if (!window.__meshProfileSyncBound) {
+    window.__meshProfileSyncBound = true;
+    window.addEventListener("meshProfileSync", function(e) {
+      var p = e.detail;
+      if (!p) return;
+      var h = document.querySelectorAll(".mesh-user-handle");
+      h.forEach(function(el) {
+        if (p.handle) {
+          el.textContent = "@" + String(p.handle).replace(/^@/, "");
+        }
+      });
+      var a = document.querySelectorAll(".mesh-user-avatar");
+      a.forEach(function(el) {
+        if (p.avatar_url) {
+          el.src = p.avatar_url;
+          el.classList.remove("hidden");
+        }
+      });
+    });
+  }
+</script>
+<header class="relative z-30 border-b backdrop-blur-sm transition-colors duration-200 bg-white/90 border-slate-200 text-slate-900 dark:bg-[#0B0F19]/90 dark:border-gray-800 dark:text-gray-100">
+  <div class="w-full max-w-7xl mx-auto px-2 sm:px-4 h-16 flex items-center justify-between">
+
+    <!-- Left: Brand Lockup & Sibling Domain Badge / Geographic Scope Capsule -->
+    <div class="flex items-center gap-2 sm:gap-3 min-w-0">
+      <a href="/" class="flex items-center gap-2 text-2xl font-bold tracking-tight hover:opacity-90 transition-opacity shrink-0 group focus:outline-none" title="iyou_clar">
+        <img
+          src="{% static 'img/logo_square_light.png' %}"
+          alt="clar"
+          class="w-11 h-11 sm:w-12 sm:h-12 rounded-xl object-cover shadow-sm border border-slate-200 dark:border-slate-800 shrink-0 group-hover:scale-105 transition-transform duration-150 block dark:hidden"
+        />
+        <img
+          src="{% static 'img/logo_square_dark.png' %}"
+          alt="clar"
+          class="w-11 h-11 sm:w-12 sm:h-12 rounded-xl object-cover shadow-sm border border-slate-200 dark:border-slate-800 shrink-0 group-hover:scale-105 transition-transform duration-150 hidden dark:block"
+        />
+        <span class="flex items-center"><span class="text-slate-400 dark:text-gray-400 font-medium">iyou</span><span class="text-emerald-500 dark:text-emerald-400 font-extrabold">_clar</span></span>
+      </a>
+
+      {% if user.is_authenticated or request.user.is_authenticated %}
+        <!-- Geo-Scope Capsule (Authenticated Session) -->
+        <div class="relative inline-block text-left shrink-0" id="geo-scope-container">
+          <button type="button"
+                  id="geo-scope-trigger-btn"
+                  class="flex items-center gap-1 sm:gap-1.5 px-1.5 sm:px-2.5 py-0.5 sm:py-1 rounded-full text-xs font-mono border border-emerald-300 dark:border-emerald-800/60 bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/40 transition select-none focus:outline-none"
+                  aria-expanded="false"
+                  aria-haspopup="dialog"
+                  onclick="toggleGeoScopeModal(event)">
+            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse shrink-0"></span>
+            <span id="geo-scope-display-label" class="hidden sm:inline font-bold uppercase tracking-wider text-[10px]">
+              {% if request.geographic_scope %}{{ request.geographic_scope|upper }}{% else %}GLOBAL MESH{% endif %}
+            </span>
+            <svg class="w-3 h-3 text-emerald-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/>
+            </svg>
+          </button>
+        </div>
+      {% else %}
+        <!-- Brandmark Descriptor Pill (Unauthenticated Session) -->
+        <div id="brand-descriptor-pill"
+             class="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full border border-slate-200 dark:border-slate-800 bg-slate-100/80 dark:bg-slate-800/80 text-[10px] font-mono font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400 shrink-0 select-none">
+          DIRECTORY LEDGER
+        </div>
+      {% endif %}
+    </div>
+
+    <!-- Right: Identity & Utility Controls -->
+    <div class="flex items-center gap-1 sm:gap-2">
+      {% if user.is_authenticated or request.user.is_authenticated %}
+        <!-- Notification Bell -->
+        <button id="notification-bell-btn" type="button" class="relative p-1.5 text-slate-500 dark:text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-400 transition rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800/60 focus:outline-none shrink-0" onclick="typeof toggleNotificationDrawer === 'function' && toggleNotificationDrawer()" title="Activity Notifications">
+          <span class="text-sm">🔔</span>
+          <span id="notification-unread-dot" class="hidden absolute top-1 right-1 w-2 h-2 bg-emerald-500 rounded-full animate-pulse"></span>
+        </button>
+
+        <!-- Persona Enclave Partial -->
+        {% include "includes/_persona_enclave.html" %}
+
+        <!-- Direct Actions -->
+        {% url 'dashboard' as local_dashboard_url %}
+        <a href="{% if local_dashboard_url %}{{ local_dashboard_url }}{% else %}https://wun.iyou.me/dashboard{% endif %}" class="hidden md:inline-flex text-xs text-slate-500 dark:text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-400 transition font-mono" title="Edit Profile & Settings">
+          [ ⚙️ Edit ]
+        </a>
+        <a href="{% url 'oidc_logout' %}" class="hidden md:inline-flex text-xs font-mono text-slate-500 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 transition ml-1">
+          Sign Out
+        </a>
+      {% else %}
+        <!-- Logged-Out Block: Live Poly Structure -->
+        <div class="flex items-center gap-1.5 sm:gap-2 text-xs shrink-0">
+          <div class="flex items-center gap-1.5 sm:gap-2 px-2 sm:px-3 py-1 sm:py-1.5 rounded-full border border-amber-500/20 bg-amber-50/50 dark:bg-amber-950/20 text-amber-800 dark:text-amber-300 shrink-0">
+            <span class="w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full bg-amber-500 shrink-0"></span>
+            <span class="hidden sm:inline italic text-xs text-slate-600 dark:text-slate-400">Sovereign Key Required</span>
+          </div>
+          <a href="{% url 'oidc_authentication_init' %}" class="px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-medium text-xs shadow-sm transition-all flex items-center gap-1 sm:gap-1.5 shrink-0">
+            <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z"/>
+            </svg>
+            <span>Authenticate</span>
+          </a>
+        </div>
+      {% endif %}
+
+      <!-- Persistent L2 Toggle (App Ribbon Restore) -->
+      {% if SHOW_L2_TOGGLE %}
+      <button id="l2-toggle-header-btn" type="button"
+              onclick="toggleL2Header()"
+              title="Toggle App Ribbon (L2)"
+              aria-label="Toggle App Ribbon"
+              class="flex items-center justify-center p-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-900/80 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 dark:text-slate-400 transition text-xs shrink-0">
+        <svg class="w-4 h-4 stroke-current stroke-2" fill="none" viewBox="0 0 24 24">
+          <path d="M4 6h16M4 12h16M4 18h7"/>
+        </svg>
+      </button>
+      {% endif %}
+
+      <!-- Grey Outline Theme Switcher (Strictly Neutral Slate) -->
+      <button id="theme-toggle" type="button" class="p-2 rounded-lg text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800/80 transition-colors focus:outline-none shrink-0" aria-label="Toggle theme">
+        <svg id="icon-sun" class="w-4 h-4 block dark:hidden" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"/>
+        </svg>
+        <svg id="icon-moon" class="w-4 h-4 hidden dark:block" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"/>
+        </svg>
+      </button>
+    </div>
+
+  </div>
+
+  <!-- Geographic Scope Popover Ladder Modal -->
+  <div id="geo-scope-modal"
+       class="hidden fixed inset-0 z-[9998] flex items-start justify-center pt-20 px-4 bg-slate-950/40 backdrop-blur-xs font-mono text-xs">
+    <div class="geo-scope-card w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xl overflow-hidden text-slate-800 dark:text-slate-100">
+      
+      <!-- Modal Header -->
+      <div class="px-4 py-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/80 flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <span class="text-base">📍</span>
+          <span class="font-bold tracking-wider uppercase text-slate-800 dark:text-slate-100">Geographic Scope</span>
+        </div>
+        <button type="button"
+                id="close-geo-scope-modal"
+                class="text-xs text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 px-2 py-0.5 rounded transition"
+                onclick="toggleGeoScopeModal(event)">
+          ✕
+        </button>
+      </div>
+
+      <!-- Scope Search Input -->
+      <div class="p-3 border-b border-slate-100 dark:border-slate-800/60 bg-white dark:bg-slate-900">
+        <form onsubmit="event.preventDefault(); applyCustomGeoScope(document.getElementById('geo-scope-search-input').value);" class="flex gap-2">
+          <input type="text"
+                 id="geo-scope-search-input"
+                 placeholder="Enter scope (e.g. dkc.il.us, austin.tx.us)..."
+                 class="flex-1 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder-slate-400 text-xs font-mono focus:outline-none focus:ring-1 focus:ring-emerald-500" />
+          <button type="submit"
+                  class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-medium text-xs transition">
+            Go
+          </button>
+        </form>
+      </div>
+
+      <!-- Hierarchical Ladder Container -->
+      <div class="p-3 border-b border-slate-100 dark:border-slate-800/60 max-h-56 overflow-y-auto" id="geo-scope-ladder-container">
+        <!-- Injected via renderGeoLadder() -->
+      </div>
+
+      <!-- Recent Visited Scopes Container -->
+      <div class="p-3 bg-slate-50/50 dark:bg-slate-950/50" id="geo-scope-recent-container">
+        <!-- Injected via renderRecentScopes() -->
+      </div>
+
+    </div>
+  </div>
+
+  <script>
+    function toggleGeoScopeModal(e) {
+      if (e) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+      const modal = document.getElementById('geo-scope-modal');
+      if (!modal) return;
+      const isHidden = modal.classList.contains('hidden');
+      if (isHidden) {
+        modal.classList.remove('hidden');
+        renderGeoLadder();
+        renderRecentScopes();
+        const btn = document.getElementById('geo-scope-trigger-btn');
+        if (btn) btn.setAttribute('aria-expanded', 'true');
+        const input = document.getElementById('geo-scope-search-input');
+        if (input) {
+          setTimeout(() => input.focus(), 50);
+        }
+      } else {
+        modal.classList.add('hidden');
+        const btn = document.getElementById('geo-scope-trigger-btn');
+        if (btn) btn.setAttribute('aria-expanded', 'false');
+      }
+    }
+
+    function renderGeoLadder() {
+      const container = document.getElementById('geo-scope-ladder-container');
+      if (!container) return;
+      const host = window.location.hostname.toLowerCase();
+      const match = host.match(/^([a-z0-9-]+(?:\.[a-z0-9-]+)*)\.(?:[a-z0-9_-]+)\.iyou\.me$/);
+      let activeScope = match ? match[1] : '';
+      const reserved = ['api', 'admin', 'ws', 'relay', 'localhost', '127.0.0.1', 'auth', 'media', 'static', 'blossom'];
+      if (reserved.includes(activeScope)) activeScope = '';
+
+      const currentPath = window.location.pathname + window.location.search;
+      let html = '<div class="text-[10px] uppercase font-bold text-slate-400 tracking-wider mb-2">Jurisdiction Hierarchy (Ladder)</div>';
+      html += '<div class="space-y-1.5">';
+
+      // Global Mesh Rung
+      const isGlobalActive = !activeScope;
+      const globalUrl = 'https://clar.iyou.me' + currentPath;
+      html += `<div class="flex items-center justify-between p-2 rounded-lg transition ${
+        isGlobalActive
+          ? 'bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-800/60 text-emerald-500 font-bold'
+          : 'bg-slate-50/80 dark:bg-slate-800/50 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200/60 dark:border-slate-800 text-slate-700 dark:text-slate-300'
+      }">
+        <div class="flex items-center gap-2">
+          <span>🌐</span>
+          <span class="font-mono text-xs">GLOBAL MESH</span>
+        </div>
+        ${isGlobalActive
+          ? '<span class="text-[10px] px-1.5 py-0.5 rounded bg-emerald-200/60 dark:bg-emerald-900/60 font-semibold">ACTIVE</span>'
+          : `<a href="${globalUrl}" class="text-[11px] text-emerald-600 dark:text-emerald-400 hover:underline">Switch ↗</a>`
+        }
+      </div>`;
+
+      if (activeScope) {
+        const tokens = activeScope.split('.');
+        // Render from country (tokens[tokens.length - 1]) down to active leaf scope
+        for (let i = tokens.length - 1; i >= 0; i--) {
+          const rungTokens = tokens.slice(i);
+          const rungScope = rungTokens.join('.');
+          const isRungActive = (i === 0);
+          const rungUrl = 'https://' + rungScope + '.clar.iyou.me' + currentPath;
+          const icon = isRungActive ? '📍' : '🏛️';
+
+          html += `<div class="flex items-center justify-between p-2 rounded-lg transition ${
+            isRungActive
+              ? 'bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-800/60 text-emerald-500 font-bold'
+              : 'bg-slate-50/80 dark:bg-slate-800/50 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200/60 dark:border-slate-800 text-slate-700 dark:text-slate-300'
+          }">
+            <div class="flex items-center gap-2">
+              <span>${icon}</span>
+              <span class="font-mono text-xs uppercase">${rungScope}</span>
+            </div>
+            ${isRungActive
+              ? '<span class="text-[10px] px-1.5 py-0.5 rounded bg-emerald-200/60 dark:bg-emerald-900/60 font-semibold">ACTIVE</span>'
+              : `<a href="${rungUrl}" class="text-[11px] text-emerald-600 dark:text-emerald-400 hover:underline">Switch ↗</a>`
+            }
+          </div>`;
+        }
+      }
+
+      html += '</div>';
+      container.innerHTML = html;
+    }
+
+    function applyCustomGeoScope(scopeSlug) {
+      if (!scopeSlug) return;
+      let cleaned = scopeSlug.trim().toLowerCase().replace(/^https?:\/\//, '');
+      cleaned = cleaned.replace(/[^a-z0-9.-]/g, '').replace(/^\.+|\.+$/g, '');
+      if (!cleaned) return;
+
+      try {
+        const raw = localStorage.getItem('iyou_recent_scopes');
+        let recent = raw ? JSON.parse(raw) : [];
+        if (!Array.isArray(recent)) recent = [];
+        recent = recent.filter(s => s !== cleaned && s !== 'global');
+        recent.unshift(cleaned);
+        if (recent.length > 5) recent = recent.slice(0, 5);
+        localStorage.setItem('iyou_recent_scopes', JSON.stringify(recent));
+      } catch (e) {}
+
+      const currentPath = window.location.pathname + window.location.search;
+      if (cleaned === 'global') {
+        window.location.href = 'https://clar.iyou.me' + currentPath;
+      } else {
+        window.location.href = 'https://' + cleaned + '.clar.iyou.me' + currentPath;
+      }
+    }
+
+    function renderRecentScopes() {
+      const container = document.getElementById('geo-scope-recent-container');
+      if (!container) return;
+      let recent = [];
+      try {
+        const raw = localStorage.getItem('iyou_recent_scopes');
+        if (raw) recent = JSON.parse(raw);
+      } catch (e) {}
+      if (!Array.isArray(recent) || recent.length === 0) {
+        container.innerHTML = '<div class="text-[11px] text-slate-400 dark:text-slate-500 py-1 italic">No recent jurisdictions</div>';
+        return;
+      }
+      let html = '<div class="text-[10px] uppercase font-bold text-slate-400 tracking-wider mb-1.5">Recent Scopes</div>';
+      html += '<div class="flex flex-wrap gap-1.5">';
+      recent.forEach(scope => {
+        html += `<button type="button" class="px-2 py-1 rounded bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 font-mono text-[11px] transition flex items-center gap-1" onclick="applyCustomGeoScope('${scope}')"><span>📍</span><span>${scope.toUpperCase()}</span></button>`;
+      });
+      html += '</div>';
+      container.innerHTML = html;
+    }
+
+    window.toggleGeoScopeModal = toggleGeoScopeModal;
+    window.renderGeoLadder = renderGeoLadder;
+    window.applyCustomGeoScope = applyCustomGeoScope;
+
+    document.addEventListener('keydown', function(e) {
+      if (e.key === 'Escape' || e.key === 'Esc') {
+        const modal = document.getElementById('geo-scope-modal');
+        if (modal && !modal.classList.contains('hidden')) {
+          toggleGeoScopeModal();
+        }
+      }
+    });
+
+    document.addEventListener('click', function(e) {
+      const modal = document.getElementById('geo-scope-modal');
+      const trigger = document.getElementById('geo-scope-trigger-btn');
+      if (!modal || modal.classList.contains('hidden')) return;
+      const card = modal.querySelector('.geo-scope-card');
+      if (card && !card.contains(e.target) && (!trigger || !trigger.contains(e.target))) {
+        toggleGeoScopeModal();
+      }
+    });
+  </script>
+</header>

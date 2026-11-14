@@ -18,7 +18,7 @@ from django.db.models import (
     Q,
     Value,
 )
-from django.http import Http404, JsonResponse
+from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404
 from django.views import View
 from django.views.generic import FormView, TemplateView
@@ -1151,4 +1151,28 @@ class ScoutCommitView(View):
                 "votes_created": voted_count,
             }
         )
+
+
+def pwa_manifest_view(request):
+    manifest_path = settings.BASE_DIR / "static" / "manifest.json"
+    if not manifest_path.exists():
+        manifest_path = settings.BASE_DIR / "apps" / "core" / "static" / "manifest.json"
+    if manifest_path.exists():
+        content = manifest_path.read_text(encoding="utf-8")
+        return HttpResponse(content, content_type="application/manifest+json")
+    raise Http404("Manifest not found")
+
+
+def pwa_service_worker_view(request):
+    sw_path = settings.BASE_DIR / "static" / "js" / "sw.js"
+    if not sw_path.exists():
+        sw_path = settings.BASE_DIR / "apps" / "core" / "static" / "js" / "sw.js"
+    if sw_path.exists():
+        content = sw_path.read_text(encoding="utf-8")
+        response = HttpResponse(content, content_type="application/javascript")
+        response["Service-Worker-Allowed"] = "/"
+        response["Cache-Control"] = "no-cache, no-store, must-revalidate"
+        return response
+    raise Http404("Service worker script not found")
+
 

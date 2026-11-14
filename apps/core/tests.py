@@ -2165,6 +2165,62 @@ class TransparentLeaderboardSortLensesTest(TestCase):
         self.assertContains(resp, "🔥 Velocity")
 
 
+class PWAAndBrandAssetIntegrationTest(TestCase):
+    def test_pwa_manifest_endpoint(self):
+        resp = self.client.get("/manifest.json")
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp["Content-Type"], "application/manifest+json")
+        data = json.loads(resp.content.decode("utf-8"))
+        self.assertEqual(data.get("name"), "iYou Clar")
+        self.assertEqual(data.get("short_name"), "Clar")
+        self.assertEqual(data.get("display"), "standalone")
+        icons = data.get("icons", [])
+        self.assertTrue(any(i.get("src") == "/static/img/icon-192.png" for i in icons))
+        self.assertTrue(any(i.get("src") == "/static/img/icon-512.png" for i in icons))
+
+    def test_pwa_service_worker_endpoint(self):
+        resp = self.client.get("/sw.js")
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp["Content-Type"], "application/javascript")
+        self.assertEqual(resp.headers.get("Service-Worker-Allowed"), "/")
+        self.assertIn("no-cache", resp.headers.get("Cache-Control", ""))
+        content = resp.content.decode("utf-8")
+        self.assertIn("iyou-clar-v1", content)
+        self.assertIn("/static/css/output.css", content)
+        self.assertIn("/api/", content)
+        self.assertIn("127.0.0.1:9001", content)
+
+    def test_base_template_standards_and_assets(self):
+        resp = self.client.get(reverse("core:leaderboard"))
+        self.assertEqual(resp.status_code, 200)
+        html = resp.content.decode("utf-8")
+
+        # Zero Tailwind CDN (Rule 7)
+        self.assertNotIn("cdn.tailwindcss.com", html)
+        self.assertIn("css/output.css", html)
+
+        # Dual light/dark Capricorn logo in header
+        self.assertIn("img/logo_square_light.png", html)
+        self.assertIn("img/logo_square_dark.png", html)
+        self.assertIn("block dark:hidden", html)
+        self.assertIn("hidden dark:block", html)
+
+        # Favicons & PWA links
+        self.assertIn("img/favicon.ico", html)
+        self.assertIn("img/logo_square_sm.png", html)
+        self.assertIn("img/icon-192.png", html)
+        self.assertIn('href="/manifest.json"', html)
+        self.assertIn("navigator.serviceWorker.register('/sw.js'", html)
+
+        # Standard Footer ("The Polly Pattern") & Telemetry Strip
+        self.assertIn("Curated Ledger of Authority & Ranking", html)
+        self.assertIn("v1.0.0", html)
+        self.assertIn("ws://127.0.0.1:9003", html)
+        self.assertIn("127.0.0.1:9001", html)
+        self.assertIn("AGPL-3.0", html)
+
+
+
 
 
 

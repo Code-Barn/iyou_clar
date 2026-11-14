@@ -65,5 +65,8 @@ urlpatterns = [
         views.ScoutCommitView.as_view(),
         name="scout_commit",
     ),
+    # PWA Endpoints
+    path("manifest.json", views.pwa_manifest_view, name="pwa_manifest"),
+    path("sw.js", views.pwa_service_worker_view, name="pwa_service_worker"),
 ]
 
