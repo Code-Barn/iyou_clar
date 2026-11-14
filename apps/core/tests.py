@@ -2733,6 +2733,209 @@ class CreatorLifecycleAndLineageTest(TestCase):
         self.assertEqual(c1.members.count(), 0)
 
 
+class SmartScoutUpgradesTest(TestCase):
+    def setUp(self):
+        self.yt, _ = SocialPlatform.objects.get_or_create(
+            slug="youtube",
+            defaults={"label": "YouTube", "icon_slug": "youtube", "order_rank": 10},
+        )
+        self.sp, _ = SocialPlatform.objects.get_or_create(
+            slug="spotify",
+            defaults={"label": "Spotify", "icon_slug": "spotify", "order_rank": 20},
+        )
+        self.ap, _ = SocialPlatform.objects.get_or_create(
+            slug="apple_music",
+            defaults={"label": "Apple Music", "icon_slug": "app", "order_rank": 30},
+        )
+
+    @unittest.mock.patch("apps.core.harvester.safe_fetch_url")
+    def test_second_hop_spidering_preserves_multiple_youtube_channels(self, mock_fetch):
+        from .harvester import harvest
+
+        def fake_fetch(url, **kwargs):
+            if "/artist/?query=" in url:
+                return (
+                    url,
+                    json.dumps({
+                        "artists": [
+                            {"id": "mbid-dev", "name": "Dev Lemons"}
+                        ]
+                    }),
+                    {},
+                )
+            elif "/artist/mbid-dev" in url:
+                return (
+                    url,
+                    json.dumps({
+                        "name": "Dev Lemons",
+                        "relations": [
+                            {
+                                "type": "official homepage",
+                                "url": {"resource": "https://devlemons.org"},
+                            }
+                        ],
+                    }),
+                    {},
+                )
+            elif "devlemons.org" in url:
+                html = """
+                <html>
+                  <body>
+                    <a href="https://www.youtube.com/@devlimes">Dev Limes Channel</a>
+                    <a href="https://www.youtube.com/@DevLemons">Dev Lemons Main Channel</a>
+                    <a href="https://www.instagram.com/devlemons">Instagram</a>
+                  </body>
+                </html>
+                """
+                return (url, html, {})
+            return (url, "{}", {})
+
+        mock_fetch.side_effect = fake_fetch
+        data = harvest("Dev Lemons")
+
+        yt_links = [lnk for lnk in data["links"] if lnk["platform_slug"] == "youtube"]
+        self.assertEqual(len(yt_links), 2)
+        urls = {lnk["url"] for lnk in yt_links}
+        self.assertIn("https://www.youtube.com/@devlimes", urls)
+        self.assertIn("https://www.youtube.com/@DevLemons", urls)
+        for lnk in yt_links:
+            self.assertEqual(lnk["tier"], "primary")
+
+        # Verify Instagram captured from second hop
+        ig_links = [lnk for lnk in data["links"] if "instagram.com" in lnk["url"]]
+        self.assertTrue(len(ig_links) >= 1)
+
+    @unittest.mock.patch("apps.core.harvester.safe_fetch_url")
+    def test_fallback_itunes_and_wikidata_when_musicbrainz_empty(self, mock_fetch):
+        from .harvester import harvest
+
+        def fake_fetch(url, **kwargs):
+            if "/artist/?query=" in url:
+                return (url, json.dumps({"artists": []}), {})
+            elif "itunes.apple.com/search" in url:
+                return (
+                    url,
+                    json.dumps({
+                        "results": [
+                            {
+                                "artistName": "Dizzee Rascal",
+                                "artistLinkUrl": (
+                                    "https://music.apple.com/us/artist/dizzee-rascal/215783"
+                                ),
+                            }
+                        ]
+                    }),
+                    {},
+                )
+            elif "wikidata.org" in url:
+                wikidata_json = {
+                    "entities": {
+                        "Q361735": {
+                            "labels": {"en": {"value": "Dizzee Rascal"}},
+                            "descriptions": {"en": {"value": "British MC and rapper"}},
+                            "claims": {
+                                "P856": [{
+                                    "mainsnak": {
+                                        "datavalue": {"value": "http://www.dizzeerascal.co.uk"}
+                                    }
+                                }],
+                                "P2397": [{
+                                    "mainsnak": {
+                                        "datavalue": {"value": "UCxyz123channel"}
+                                    }
+                                }],
+                                "P1902": [{
+                                    "mainsnak": {
+                                        "datavalue": {"value": "0w11spid"}
+                                    }
+                                }],
+                            },
+                        }
+                    }
+                }
+                return (url, json.dumps(wikidata_json), {})
+            return (url, "{}", {})
+
+        mock_fetch.side_effect = fake_fetch
+        data = harvest("Dizzee Rascal")
+
+        self.assertEqual(data["title"], "Dizzee Rascal")
+        self.assertEqual(data["description"], "British MC and rapper")
+
+        urls = [lnk["url"] for lnk in data["links"]]
+        self.assertIn("https://music.apple.com/us/artist/dizzee-rascal/215783", urls)
+        self.assertIn("http://www.dizzeerascal.co.uk", urls)
+        self.assertIn("https://www.youtube.com/channel/UCxyz123channel", urls)
+        self.assertIn("https://open.spotify.com/artist/0w11spid", urls)
+        self.assertIn("https://en.wikipedia.org/wiki/Dizzee_Rascal", urls)
+
+    def test_apple_music_regional_deduplication(self):
+        from .harvester import normalize_apple_music_url, normalize_harvested_links
+
+        norm_gb = normalize_apple_music_url(
+            "https://music.apple.com/gb/artist/dizzee-rascal/215783"
+        )
+        norm_de = normalize_apple_music_url(
+            "https://music.apple.com/de/artist/dizzee-rascal/215783?l=en"
+        )
+        self.assertEqual(norm_gb, "https://music.apple.com/us/artist/dizzee-rascal/215783")
+        self.assertEqual(norm_de, "https://music.apple.com/us/artist/dizzee-rascal/215783")
+
+        links = normalize_harvested_links([
+            "https://music.apple.com/gb/artist/dizzee-rascal/215783",
+            "https://music.apple.com/us/artist/dizzee-rascal/215783",
+        ])
+        apple_links = [lnk for lnk in links if lnk["platform_slug"] == "apple_music"]
+        self.assertEqual(len(apple_links), 1)
+        self.assertEqual(
+            apple_links[0]["url"],
+            "https://music.apple.com/us/artist/dizzee-rascal/215783",
+        )
+        self.assertEqual(apple_links[0]["handle_display"], "Apple Music · dizzee-rascal")
+
+    def test_clean_platform_labels_and_handles(self):
+        from .harvester import classify_link
+
+        res = classify_link("https://open.spotify.com/artist/0w11spid")
+        self.assertEqual(res["handle_display"], "Spotify Artist")
+        self.assertEqual(res["domain_display"], "open.spotify.com/artist/...")
+        self.assertEqual(res["tier"], "primary")
+
+        res = classify_link("https://tidal.com/artist/12345")
+        self.assertEqual(res["handle_display"], "Tidal · Artist")
+        self.assertEqual(res["platform_label"], "Tidal")
+
+        res = classify_link("https://deezer.com/artist/12345")
+        self.assertEqual(res["handle_display"], "Deezer · Artist")
+        self.assertEqual(res["platform_label"], "Deezer")
+
+        res = classify_link("https://open.qobuz.com/artist/12345")
+        self.assertEqual(res["handle_display"], "Qobuz · Artist")
+        self.assertEqual(res["platform_label"], "Qobuz")
+
+        res = classify_link("https://music.amazon.com/artists/B00123")
+        self.assertEqual(res["handle_display"], "Amazon Music")
+        self.assertEqual(res["platform_label"], "Amazon Music")
+
+        res = classify_link("https://audiomack.com/dizzee-rascal")
+        self.assertEqual(res["handle_display"], "Audiomack · dizzee-rascal")
+        self.assertEqual(res["platform_label"], "Audiomack")
+
+        res = classify_link("https://threads.net/@dizzeerascal")
+        self.assertEqual(res["handle_display"], "Threads · @dizzeerascal")
+        self.assertEqual(res["platform_label"], "Threads")
+
+        res = classify_link("https://facebook.com/dizzeerascal")
+        self.assertEqual(res["handle_display"], "Facebook · dizzeerascal")
+        self.assertEqual(res["platform_label"], "Facebook")
+
+        res = classify_link("https://rateyourmusic.com/artist/dizzee-rascal")
+        self.assertEqual(res["handle_display"], "RateYourMusic · dizzee-rascal")
+        self.assertEqual(res["tier"], "reference")
+        self.assertEqual(res["platform_label"], "RateYourMusic")
+
+
+
 
 
 

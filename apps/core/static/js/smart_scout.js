@@ -43,6 +43,49 @@ function initSmartScout(csrfToken, showToast) {
     return null;
   }
 
+  function detectPlatformSlugJs(url) {
+    var u = (url || '').toLowerCase();
+    if (u.indexOf('youtube.com') !== -1 || u.indexOf('youtu.be') !== -1) return 'youtube';
+    if (u.indexOf('spotify.com') !== -1) return 'spotify';
+    if (u.indexOf('soundcloud.com') !== -1) return 'soundcloud';
+    if (u.indexOf('bandcamp.com') !== -1) return 'bandcamp';
+    if (u.indexOf('music.apple.com') !== -1 || u.indexOf('itunes.apple.com') !== -1) return 'apple_music';
+    if (u.indexOf('x.com') !== -1 || u.indexOf('twitter.com') !== -1) return 'x_twitter';
+    if (u.indexOf('instagram.com') !== -1) return 'custom_web';
+    if (u.indexOf('tiktok.com') !== -1) return 'custom_web';
+    if (u.indexOf('rumble.com') !== -1) return 'rumble';
+    if (u.indexOf('odysee.com') !== -1) return 'odysee';
+    if (u.indexOf('substack.com') !== -1) return 'substack';
+    if (u.indexOf('github.com') !== -1) return 'github';
+    if (u.indexOf('t.me') !== -1 || u.indexOf('telegram.me') !== -1) return 'telegram';
+    return 'custom_web';
+  }
+
+  function deriveHandleDisplayJs(url, slug) {
+    try {
+      var parsed = new URL(url);
+      var path = parsed.pathname.replace(/^\/|\/$/g, '');
+      var parts = path.split('/').filter(Boolean);
+      if (url.indexOf('instagram.com') !== -1 && parts.length > 0) {
+        return 'Instagram · @' + parts[0].replace(/^@/, '');
+      }
+      if (url.indexOf('tiktok.com') !== -1 && parts.length > 0) {
+        return 'TikTok · @' + parts[0].replace(/^@/, '');
+      }
+      if (slug === 'youtube') {
+        if (parts.length > 0 && parts[0].startsWith('@')) return parts[0];
+        if (parts.length > 1 && parts[0] === 'c') return '@' + parts[1];
+        return '@' + (parts[0] || 'YouTube');
+      }
+      if (slug === 'x_twitter' && parts.length > 0) {
+        return '@' + parts[0].replace(/^@/, '');
+      }
+      return parts[parts.length - 1] || parsed.hostname;
+    } catch (e) {
+      return url;
+    }
+  }
+
   // Tabs
   var tabBtns = scoutContainer.querySelectorAll('.scout-tab-btn');
   var tabPanes = scoutContainer.querySelectorAll('.scout-tab-pane');
@@ -132,6 +175,92 @@ function initSmartScout(csrfToken, showToast) {
     '</div>';
   }
 
+  function attachPreviewHandler(btn) {
+    btn.addEventListener('click', function(e) {
+      e.preventDefault();
+      e.stopPropagation();
+      var rowWrapper = this.closest('.scout-link-row-wrapper');
+      var drawer = rowWrapper ? rowWrapper.querySelector('.scout-preview-drawer') : null;
+      if (!drawer) return;
+
+      var isOpen = !drawer.classList.contains('hidden');
+      if (isOpen) {
+        drawer.classList.add('hidden');
+        this.innerHTML = '<span>👁 Preview</span>';
+        return;
+      }
+
+      drawer.classList.remove('hidden');
+      this.innerHTML = '<span>✕ Close</span>';
+
+      if (drawer.dataset.loaded === 'true') {
+        return;
+      }
+
+      var targetUrl = this.dataset.url;
+      var previewUrl = this.dataset.previewUrl;
+      var platform = this.dataset.platform;
+
+      // Instant embed check
+      var instantEmbedUrl = deriveEmbedUrl(targetUrl, previewUrl, platform);
+      if (instantEmbedUrl) {
+        drawer.dataset.loaded = 'true';
+        drawer.innerHTML = '<iframe src="' + escapeHtml(instantEmbedUrl) + '" width="100%" height="200" frameborder="0" loading="lazy" referrerpolicy="no-referrer" sandbox="allow-scripts allow-same-origin allow-presentation" class="rounded border border-slate-200 dark:border-slate-800 shadow-sm"></iframe>';
+        return;
+      }
+
+      // On-demand inspection
+      drawer.innerHTML = '<div class="p-3 text-[11px] font-mono text-slate-500 animate-pulse flex items-center gap-2">' +
+        '<span class="w-2 h-2 rounded-full bg-emerald-500 animate-ping"></span>' +
+        '<span>Inspecting destination metadata...</span>' +
+      '</div>';
+
+      fetch('/api/v1/scout/inspect-url/', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-CSRFToken': csrfToken
+        },
+        body: JSON.stringify({ url: targetUrl })
+      })
+      .then(function(r) { return r.json().then(function(d) { return { status: r.status, data: d }; }); })
+      .then(function(res) {
+        drawer.dataset.loaded = 'true';
+        if (res.status === 200 && res.data.valid) {
+          var d = res.data;
+          if (d.embed_url) {
+            drawer.innerHTML = '<iframe src="' + escapeHtml(d.embed_url) + '" width="100%" height="200" frameborder="0" loading="lazy" referrerpolicy="no-referrer" sandbox="allow-scripts allow-same-origin allow-presentation" class="rounded border border-slate-200 dark:border-slate-800 shadow-sm"></iframe>';
+          } else {
+            var statusPill = d.status_code
+              ? '<span class="px-1.5 py-0.5 rounded font-mono text-[10px] ' + (d.status_code >= 200 && d.status_code < 400 ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-400 border border-emerald-300 dark:border-emerald-800' : 'bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-400 border border-rose-300 dark:border-rose-800') + '">● ' + d.status_code + ' OK</span>'
+              : '<span class="px-1.5 py-0.5 rounded font-mono text-[10px] bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400">● Live Page</span>';
+
+            var imgHtml = d.image
+              ? '<img src="' + escapeHtml(d.image) + '" class="w-16 h-16 sm:w-20 sm:h-20 rounded-lg object-cover border border-slate-200 dark:border-slate-800 shrink-0 bg-slate-100 dark:bg-slate-900" onerror="this.remove()">'
+              : '';
+
+            drawer.innerHTML = '<div class="p-3 rounded-lg bg-slate-50 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 flex items-start gap-3">' +
+              imgHtml +
+              '<div class="flex-1 min-w-0 space-y-1">' +
+                '<div class="flex items-center gap-2 flex-wrap">' +
+                  statusPill +
+                  '<span class="font-bold text-slate-900 dark:text-slate-100 text-xs truncate">' + escapeHtml(d.title || 'Page Metadata') + '</span>' +
+                '</div>' +
+                (d.description ? '<p class="text-[11px] text-slate-600 dark:text-slate-400 line-clamp-2 leading-relaxed">' + escapeHtml(d.description) + '</p>' : '') +
+                '<a href="' + escapeHtml(d.url) + '" target="_blank" rel="noopener noreferrer" class="text-[10px] font-mono text-emerald-600 dark:text-emerald-400 hover:underline truncate block">' + escapeHtml(d.url) + '</a>' +
+              '</div>' +
+            '</div>';
+          }
+        } else {
+          drawer.innerHTML = '<div class="p-2 text-rose-500 font-mono text-[11px]">Inspection error: ' + escapeHtml(res.data.error || 'Failed to inspect URL') + '</div>';
+        }
+      })
+      .catch(function() {
+        drawer.innerHTML = '<div class="p-2 text-rose-500 font-mono text-[11px]">Network error during inspection.</div>';
+      });
+    });
+  }
+
   function renderCandidateCards(candidates) {
     if (!resultsContainer || !resultsList) return;
     resultsList.innerHTML = '';
@@ -159,6 +288,17 @@ function initSmartScout(csrfToken, showToast) {
       });
 
       var primaryRows = primaryLinks.map(renderLinkRowHtml).join('');
+      var primaryContainerHtml = '<div class="scout-primary-links-list space-y-1.5">' +
+        (primaryRows || '<span class="text-slate-400 italic text-[11px] scout-no-primary-msg">No primary links discovered.</span>') +
+      '</div>';
+
+      var addLinkHtml = '<div class="scout-add-link-row mt-2.5 pt-2 border-t border-slate-100 dark:border-slate-800/80 flex items-center gap-1.5">' +
+        '<input type="url" class="scout-add-link-input flex-1 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded px-2.5 py-1 text-xs text-slate-800 dark:text-slate-200 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:border-emerald-500 font-mono" placeholder="Paste extra URL (e.g. second YouTube, IG)...">' +
+        '<button type="button" class="scout-add-link-btn px-2.5 py-1 rounded bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 hover:text-emerald-600 dark:hover:text-emerald-400 border border-slate-300 dark:border-slate-700 text-xs font-mono transition cursor-pointer shrink-0">' +
+          '+ Add' +
+        '</button>' +
+      '</div>';
+
       var referenceHtml = '';
 
       if (referenceLinks.length > 0) {
@@ -175,7 +315,8 @@ function initSmartScout(csrfToken, showToast) {
       }
 
       var allLinksHtml = '<div class="space-y-1.5">' +
-        (primaryRows || '<span class="text-slate-400 italic text-[11px]">No primary links discovered.</span>') +
+        primaryContainerHtml +
+        addLinkHtml +
         referenceHtml +
       '</div>';
 
@@ -198,91 +339,73 @@ function initSmartScout(csrfToken, showToast) {
         '</div>';
 
       // Attach inline preview toggle handlers
-      card.querySelectorAll('.scout-preview-toggle-btn').forEach(function(btn) {
-        btn.addEventListener('click', function(e) {
+      card.querySelectorAll('.scout-preview-toggle-btn').forEach(attachPreviewHandler);
+
+      // Attach inline + Add Link handlers
+      var addInput = card.querySelector('.scout-add-link-input');
+      var addBtn = card.querySelector('.scout-add-link-btn');
+      var primaryListEl = card.querySelector('.scout-primary-links-list');
+
+      function handleAddLink() {
+        if (!addInput || !primaryListEl) return;
+        var rawVal = addInput.value.trim();
+        if (!rawVal) return;
+        if (!/^https?:\/\//i.test(rawVal) && !rawVal.startsWith('nostr:')) {
+          rawVal = 'https://' + rawVal;
+        }
+
+        var pSlug = detectPlatformSlugJs(rawVal);
+        var hDisp = deriveHandleDisplayJs(rawVal, pSlug);
+        var dDisp = rawVal.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '');
+        var newIdx = (c.links || []).length;
+
+        var newLinkObj = {
+          url: rawVal,
+          domain_display: dDisp,
+          handle_display: hDisp,
+          platform_slug: pSlug,
+          platform_label: pSlug.replace(/_/g, ' ').toUpperCase(),
+          platform_icon: pSlug.slice(0, 3),
+          tier: 'primary',
+          selected: true,
+          already_linked: false,
+          _origIdx: newIdx
+        };
+
+        if (!c.links) c.links = [];
+        c.links.push(newLinkObj);
+
+        var noMsg = primaryListEl.querySelector('.scout-no-primary-msg');
+        if (noMsg) noMsg.remove();
+
+        var tempDiv = document.createElement('div');
+        tempDiv.innerHTML = renderLinkRowHtml(newLinkObj);
+        var newRowEl = tempDiv.firstElementChild;
+        primaryListEl.appendChild(newRowEl);
+
+        var previewBtn = newRowEl.querySelector('.scout-preview-toggle-btn');
+        if (previewBtn) attachPreviewHandler(previewBtn);
+
+        addInput.value = '';
+        if (typeof showToast === 'function') {
+          showToast('● added link to staged card');
+        }
+      }
+
+      if (addBtn) {
+        addBtn.addEventListener('click', function(e) {
           e.preventDefault();
-          e.stopPropagation();
-          var rowWrapper = this.closest('.scout-link-row-wrapper');
-          var drawer = rowWrapper ? rowWrapper.querySelector('.scout-preview-drawer') : null;
-          if (!drawer) return;
-
-          var isOpen = !drawer.classList.contains('hidden');
-          if (isOpen) {
-            drawer.classList.add('hidden');
-            this.innerHTML = '<span>👁 Preview</span>';
-            return;
-          }
-
-          drawer.classList.remove('hidden');
-          this.innerHTML = '<span>✕ Close</span>';
-
-          if (drawer.dataset.loaded === 'true') {
-            return;
-          }
-
-          var targetUrl = this.dataset.url;
-          var previewUrl = this.dataset.previewUrl;
-          var platform = this.dataset.platform;
-
-          // Instant embed check
-          var instantEmbedUrl = deriveEmbedUrl(targetUrl, previewUrl, platform);
-          if (instantEmbedUrl) {
-            drawer.dataset.loaded = 'true';
-            drawer.innerHTML = '<iframe src="' + escapeHtml(instantEmbedUrl) + '" width="100%" height="200" frameborder="0" loading="lazy" referrerpolicy="no-referrer" sandbox="allow-scripts allow-same-origin allow-presentation" class="rounded border border-slate-200 dark:border-slate-800 shadow-sm"></iframe>';
-            return;
-          }
-
-          // On-demand inspection
-          drawer.innerHTML = '<div class="p-3 text-[11px] font-mono text-slate-500 animate-pulse flex items-center gap-2">' +
-            '<span class="w-2 h-2 rounded-full bg-emerald-500 animate-ping"></span>' +
-            '<span>Inspecting destination metadata...</span>' +
-          '</div>';
-
-          fetch('/api/v1/scout/inspect-url/', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'X-CSRFToken': csrfToken
-            },
-            body: JSON.stringify({ url: targetUrl })
-          })
-          .then(function(r) { return r.json().then(function(d) { return { status: r.status, data: d }; }); })
-          .then(function(res) {
-            drawer.dataset.loaded = 'true';
-            if (res.status === 200 && res.data.valid) {
-              var d = res.data;
-              if (d.embed_url) {
-                drawer.innerHTML = '<iframe src="' + escapeHtml(d.embed_url) + '" width="100%" height="200" frameborder="0" loading="lazy" referrerpolicy="no-referrer" sandbox="allow-scripts allow-same-origin allow-presentation" class="rounded border border-slate-200 dark:border-slate-800 shadow-sm"></iframe>';
-              } else {
-                var statusPill = d.status_code
-                  ? '<span class="px-1.5 py-0.5 rounded font-mono text-[10px] ' + (d.status_code >= 200 && d.status_code < 400 ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-400 border border-emerald-300 dark:border-emerald-800' : 'bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-400 border border-rose-300 dark:border-rose-800') + '">● ' + d.status_code + ' OK</span>'
-                  : '<span class="px-1.5 py-0.5 rounded font-mono text-[10px] bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400">● Live Page</span>';
-
-                var imgHtml = d.image
-                  ? '<img src="' + escapeHtml(d.image) + '" class="w-16 h-16 sm:w-20 sm:h-20 rounded-lg object-cover border border-slate-200 dark:border-slate-800 shrink-0 bg-slate-100 dark:bg-slate-900" onerror="this.remove()">'
-                  : '';
-
-                drawer.innerHTML = '<div class="p-3 rounded-lg bg-slate-50 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 flex items-start gap-3">' +
-                  imgHtml +
-                  '<div class="flex-1 min-w-0 space-y-1">' +
-                    '<div class="flex items-center gap-2 flex-wrap">' +
-                      statusPill +
-                      '<span class="font-bold text-slate-900 dark:text-slate-100 text-xs truncate">' + escapeHtml(d.title || 'Page Metadata') + '</span>' +
-                    '</div>' +
-                    (d.description ? '<p class="text-[11px] text-slate-600 dark:text-slate-400 line-clamp-2 leading-relaxed">' + escapeHtml(d.description) + '</p>' : '') +
-                    '<a href="' + escapeHtml(d.url) + '" target="_blank" rel="noopener noreferrer" class="text-[10px] font-mono text-emerald-600 dark:text-emerald-400 hover:underline truncate block">' + escapeHtml(d.url) + '</a>' +
-                  '</div>' +
-                '</div>';
-              }
-            } else {
-              drawer.innerHTML = '<div class="p-2 text-rose-500 font-mono text-[11px]">Inspection error: ' + escapeHtml(res.data.error || 'Failed to inspect URL') + '</div>';
-            }
-          })
-          .catch(function() {
-            drawer.innerHTML = '<div class="p-2 text-rose-500 font-mono text-[11px]">Network error during inspection.</div>';
-          });
+          handleAddLink();
         });
-      });
+      }
+      if (addInput) {
+        addInput.addEventListener('keydown', function(e) {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            handleAddLink();
+          }
+        });
+      }
 
       resultsList.appendChild(card);
     });

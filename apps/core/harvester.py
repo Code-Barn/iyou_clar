@@ -359,6 +359,236 @@ def search_musicbrainz_artist(query: str) -> dict:
     return result
 
 
+def search_itunes_artist(query: str) -> dict:
+    """Searches iTunes Search API for an artist and expands links via Odesli."""
+    result: dict = {"name": "", "links": []}
+    if not query or not query.strip():
+        return result
+    clean_query = re.sub(r"https?://\S+", "", query).strip()
+    if not clean_query:
+        return result
+
+    try:
+        url = (
+            f"https://itunes.apple.com/search?term="
+            f"{urllib.parse.quote(clean_query, safe='')}&entity=musicArtist&limit=2"
+        )
+        _, body, _ = safe_fetch_url(url, timeout=TIMEOUT_SECONDS)
+        data = json.loads(body)
+        results = data.get("results", [])
+        if not results:
+            return result
+
+        top = results[0]
+        result["name"] = top.get("artistName", "")
+        artist_link = top.get("artistLinkUrl")
+        if artist_link:
+            result["links"].append(artist_link)
+            odesli_urls = resolve_odesli_links(artist_link)
+            result["links"].extend(odesli_urls)
+    except Exception as exc:
+        logger.debug("iTunes search skipped for '%s': %s", query, exc)
+
+    return result
+
+
+def search_wikidata_official_links(query: str) -> dict:
+    """Queries Wikidata wbgetentities API by English Wikipedia title for official claims."""
+    result: dict = {"name": "", "bio": "", "links": []}
+    if not query or not query.strip():
+        return result
+    clean_query = re.sub(r"https?://\S+", "", query).strip()
+    if not clean_query:
+        return result
+
+    try:
+        wiki_title = clean_query.strip()
+        url = (
+            f"https://www.wikidata.org/w/api.php?action=wbgetentities"
+            f"&sites=enwiki&titles={urllib.parse.quote(wiki_title, safe='')}"
+            f"&props=claims|descriptions|labels&languages=en&format=json"
+        )
+        _, body, _ = safe_fetch_url(url, timeout=TIMEOUT_SECONDS)
+        data = json.loads(body)
+        entities = data.get("entities", {})
+        if not entities or "-1" in entities:
+            return result
+
+        entity = next(iter(entities.values()))
+        labels = entity.get("labels", {}).get("en", {})
+        if labels and labels.get("value"):
+            result["name"] = labels["value"]
+
+        descriptions = entity.get("descriptions", {}).get("en", {})
+        if descriptions and descriptions.get("value"):
+            result["bio"] = descriptions["value"]
+
+        claims = entity.get("claims", {})
+
+        def extract_claim_values(prop_id: str) -> list[str]:
+            vals = []
+            for stmt in claims.get(prop_id, []):
+                mainsnak = stmt.get("mainsnak", {})
+                dv = mainsnak.get("datavalue", {})
+                v = dv.get("value")
+                if isinstance(v, str) and v.strip():
+                    vals.append(v.strip())
+            return vals
+
+        # P856: Official website
+        for u in extract_claim_values("P856"):
+            if u.startswith(("http://", "https://")):
+                result["links"].append(u)
+
+        # P2397: YouTube channel ID
+        for ch in extract_claim_values("P2397"):
+            result["links"].append(f"https://www.youtube.com/channel/{ch}")
+
+        # P1902: Spotify artist ID
+        for sp in extract_claim_values("P1902"):
+            result["links"].append(f"https://open.spotify.com/artist/{sp}")
+
+        # P3040: SoundCloud ID
+        for sc in extract_claim_values("P3040"):
+            result["links"].append(f"https://soundcloud.com/{sc}")
+
+        # P3283: Bandcamp artist ID
+        for bc in extract_claim_values("P3283"):
+            if "bandcamp.com" in bc:
+                result["links"].append(bc)
+            else:
+                result["links"].append(f"https://{bc}.bandcamp.com")
+
+        # P2002: X / Twitter handle
+        for tw in extract_claim_values("P2002"):
+            clean_tw = tw.lstrip("@")
+            result["links"].append(f"https://x.com/{clean_tw}")
+
+        # P2003: Instagram handle
+        for ig in extract_claim_values("P2003"):
+            clean_ig = ig.lstrip("@")
+            result["links"].append(f"https://www.instagram.com/{clean_ig}")
+
+        # Reference: English Wikipedia article
+        safe_title = wiki_title.replace(" ", "_")
+        result["links"].append(f"https://en.wikipedia.org/wiki/{safe_title}")
+
+    except Exception as exc:
+        logger.debug("Wikidata lookup skipped for '%s': %s", query, exc)
+
+    return result
+
+
+LINK_IN_BIO_DOMAINS = (
+    "linktr.ee",
+    "beacons.ai",
+    "carrd.co",
+    "bio.link",
+    "lnk.to",
+    "komi.io",
+    "hoo.be",
+    "linkin.bio",
+    "direct.me",
+    "bento.me",
+    "withkoji.com",
+)
+
+REFERENCE_DOMAINS = (
+    "wikipedia.org",
+    "wikidata.org",
+    "musicbrainz.org",
+    "discogs.com",
+    "allmusic.com",
+    "genius.com",
+    "viaf.org",
+    "rateyourmusic.com",
+    "imdb.com",
+    "last.fm",
+    "songkick.com",
+    "setlist.fm",
+)
+
+
+def is_link_in_bio(url: str) -> bool:
+    """Returns True if the URL points to a known link-in-bio aggregator service."""
+    try:
+        parsed = urlparse(url)
+        hostname = (parsed.hostname or "").lower()
+        return any(
+            hostname == d or hostname.endswith(f".{d}") for d in LINK_IN_BIO_DOMAINS
+        )
+    except Exception:
+        return False
+
+
+def is_official_or_link_in_bio(url: str) -> bool:
+    """Returns True if the URL is an official personal/band website or link-in-bio page."""
+    if not url or not url.startswith(("http://", "https://")):
+        return False
+    if is_noise_url(url):
+        return False
+    if is_link_in_bio(url):
+        return True
+    try:
+        parsed = urlparse(url)
+        hostname = (parsed.hostname or "").lower()
+        if any(d in hostname for d in REFERENCE_DOMAINS):
+            return False
+        major_platforms = (
+            "youtube.com",
+            "youtu.be",
+            "spotify.com",
+            "apple.com",
+            "soundcloud.com",
+            "bandcamp.com",
+            "x.com",
+            "twitter.com",
+            "instagram.com",
+            "tiktok.com",
+            "facebook.com",
+            "threads.net",
+            "threads.com",
+            "tidal.com",
+            "deezer.com",
+            "qobuz.com",
+            "amazon.com",
+            "audiomack.com",
+            "github.com",
+            "t.me",
+        )
+        if any(hostname == p or hostname.endswith(f".{p}") for p in major_platforms):
+            return False
+        return True
+    except Exception:
+        return False
+
+
+def normalize_apple_music_url(url: str) -> str:
+    """Normalizes regional Apple Music URLs (e.g. /gb/, /de/) to https://music.apple.com/us/artist/<slug>/<id>."""
+    try:
+        parsed = urlparse(url)
+        hostname = (parsed.hostname or "").lower()
+        if "music.apple.com" not in hostname and "itunes.apple.com" not in hostname:
+            return url
+
+        path = parsed.path.strip("/")
+        segments = [s for s in path.split("/") if s]
+
+        if "artist" in segments:
+            idx = segments.index("artist")
+            rest = segments[idx + 1 :]
+            if len(rest) >= 2:
+                slug = rest[0]
+                raw_id = re.sub(r"^id", "", rest[1])
+                return f"https://music.apple.com/us/artist/{slug}/{raw_id}"
+            elif len(rest) == 1:
+                raw_id = re.sub(r"^id", "", rest[0])
+                return f"https://music.apple.com/us/artist/artist/{raw_id}"
+    except Exception:
+        pass
+    return url
+
+
 DENIED_ASSET_EXTENSIONS = (
     ".jpg",
     ".jpeg",
@@ -561,7 +791,77 @@ def classify_link(
         tier = "primary"
         platform_slug = "custom_web"
 
-    # 3. Apple Music: music.apple.com/.../<name>/<id> -> "Apple Music · <name>"
+    # 3. Spotify: open.spotify.com/artist/<id>
+    elif "spotify.com" in netloc:
+        if "artist" in segments:
+            handle_display = "Spotify Artist"
+            domain_display = "open.spotify.com/artist/..."
+        else:
+            handle_display = "Spotify"
+        tier = "primary"
+        platform_slug = "spotify"
+
+    # 4. Tidal: tidal.com/artist/<id>
+    elif "tidal.com" in netloc:
+        handle_display = "Tidal · Artist" if "artist" in segments else "Tidal"
+        tier = "primary"
+        platform_slug = "custom_web"
+
+    # 5. Deezer: deezer.com/artist/<id>
+    elif "deezer.com" in netloc:
+        handle_display = "Deezer · Artist" if "artist" in segments else "Deezer"
+        tier = "primary"
+        platform_slug = "custom_web"
+
+    # 6. Qobuz: open.qobuz.com/artist/<id>
+    elif "qobuz.com" in netloc:
+        handle_display = "Qobuz · Artist" if "artist" in segments else "Qobuz"
+        tier = "primary"
+        platform_slug = "custom_web"
+
+    # 7. Amazon Music: music.amazon.com/artists/<id>
+    elif "music.amazon." in netloc or (
+        "amazon." in netloc and ("artists" in segments or "music" in segments)
+    ):
+        handle_display = "Amazon Music"
+        tier = "primary"
+        platform_slug = "custom_web"
+
+    # 8. Audiomack: audiomack.com/<slug>
+    elif "audiomack.com" in netloc:
+        slug = segments[-1] if segments else "Artist"
+        handle_display = f"Audiomack · {slug}"
+        tier = "primary"
+        platform_slug = "custom_web"
+
+    # 9. Threads: threads.net/@<handle> / threads.com/@<handle>
+    elif "threads.net" in netloc or "threads.com" in netloc:
+        handle = segments[0].removeprefix("@") if segments else "User"
+        handle_display = f"Threads · @{handle}"
+        tier = "primary"
+        platform_slug = "custom_web"
+
+    # 10. Facebook: facebook.com/<slug>
+    elif "facebook.com" in netloc:
+        slug = segments[0] if segments else "Page"
+        handle_display = f"Facebook · {slug}"
+        tier = "primary"
+        platform_slug = "custom_web"
+
+    # 11. RateYourMusic: rateyourmusic.com/artist/<slug>
+    elif "rateyourmusic.com" in netloc:
+        slug = "Artist"
+        if "artist" in segments:
+            idx = segments.index("artist")
+            if idx + 1 < len(segments):
+                slug = segments[idx + 1]
+        elif segments:
+            slug = segments[-1]
+        handle_display = f"RateYourMusic · {slug}"
+        tier = "reference"
+        platform_slug = "custom_web"
+
+    # 12. Apple Music: music.apple.com/.../<name>/<id> -> "Apple Music · <name>"
     elif "music.apple.com" in netloc or "itunes.apple.com" in netloc:
         name = "Artist"
         if "artist" in segments:
@@ -574,7 +874,7 @@ def classify_link(
         tier = "primary"
         platform_slug = "apple_music"
 
-    # 4. Discogs: discogs.com/artist/<id>-<slug> -> "Discogs · <slug or id>"
+    # 13. Discogs: discogs.com/artist/<id>-<slug> -> "Discogs · <slug or id>"
     elif "discogs.com" in netloc:
         slug_or_id = "Artist"
         if "artist" in segments:
@@ -591,7 +891,7 @@ def classify_link(
         tier = "reference"
         platform_slug = "custom_web"
 
-    # 5. AllMusic: allmusic.com/artist/<slug>-mn... -> "AllMusic · <slug>"
+    # 14. AllMusic: allmusic.com/artist/<slug>-mn... -> "AllMusic · <slug>"
     elif "allmusic.com" in netloc:
         slug = "Artist"
         if "artist" in segments:
@@ -605,42 +905,42 @@ def classify_link(
         tier = "reference"
         platform_slug = "custom_web"
 
-    # 6. Wikidata: wikidata.org/wiki/<qid> -> "Wikidata · <qid>"
+    # 15. Wikidata: wikidata.org/wiki/<qid> -> "Wikidata · <qid>"
     elif "wikidata.org" in netloc:
         qid = segments[-1] if segments else "Entity"
         handle_display = f"Wikidata · {qid}"
         tier = "reference"
         platform_slug = "custom_web"
 
-    # 7. VIAF Authority: viaf.org/viaf/<id> -> "VIAF Authority · <id>"
+    # 16. VIAF Authority: viaf.org/viaf/<id> -> "VIAF Authority · <id>"
     elif "viaf.org" in netloc:
         viaf_id = segments[-1] if segments else "ID"
         handle_display = f"VIAF Authority · {viaf_id}"
         tier = "reference"
         platform_slug = "custom_web"
 
-    # 8. Genius: genius.com/artists/<slug> -> "Genius · <slug>"
+    # 17. Genius: genius.com/artists/<slug> -> "Genius · <slug>"
     elif "genius.com" in netloc:
         slug = segments[-1] if segments else "Artist"
         handle_display = f"Genius · {slug}"
         tier = "reference"
         platform_slug = "custom_web"
 
-    # 9. MusicBrainz
+    # 18. MusicBrainz
     elif "musicbrainz.org" in netloc:
         mbid = segments[-1] if segments else "Artist"
         handle_display = f"MusicBrainz · {mbid[:8]}"
         tier = "reference"
         platform_slug = "custom_web"
 
-    # 10. Wikipedia
+    # 19. Wikipedia
     elif "wikipedia.org" in netloc:
         title = segments[-1].replace("_", " ") if segments else "Article"
         handle_display = f"Wikipedia · {title}"
         tier = "reference"
         platform_slug = "custom_web"
 
-    # 11. Standard platforms with SocialPlatform lookup
+    # 20. Standard platforms with SocialPlatform lookup
     else:
         platform_obj = platform_cache.get(platform_slug) if platform_cache else None
         if not platform_obj:
@@ -659,8 +959,32 @@ def classify_link(
         platform_icon = platform_obj.icon_slug
     else:
         if platform_slug == "custom_web":
+            custom_map = {
+                "tidal.com": ("Tidal", "mus"),
+                "deezer.com": ("Deezer", "mus"),
+                "qobuz.com": ("Qobuz", "mus"),
+                "music.amazon": ("Amazon Music", "mus"),
+                "audiomack.com": ("Audiomack", "mus"),
+                "threads.net": ("Threads", "soc"),
+                "threads.com": ("Threads", "soc"),
+                "facebook.com": ("Facebook", "fb"),
+                "rateyourmusic.com": ("RateYourMusic", "rym"),
+                "instagram.com": ("Instagram", "ig"),
+                "tiktok.com": ("TikTok", "tt"),
+                "discogs.com": ("Discogs", "dsc"),
+                "allmusic.com": ("AllMusic", "am"),
+                "wikidata.org": ("Wikidata", "wkd"),
+                "viaf.org": ("VIAF", "viaf"),
+                "genius.com": ("Genius", "gen"),
+                "wikipedia.org": ("Wikipedia", "wiki"),
+            }
             platform_label = "Web"
             platform_icon = "web"
+            for k, (lbl, ico) in custom_map.items():
+                if k in netloc:
+                    platform_label = lbl
+                    platform_icon = ico
+                    break
         elif platform_slug == "apple_music":
             platform_label = "Apple Music"
             platform_icon = "app"
@@ -703,6 +1027,7 @@ def normalize_harvested_links(raw_urls: list[str]) -> list[dict]:
         if is_noise_url(raw):
             continue
         cleaned = clean_tracking_params(raw)
+        cleaned = normalize_apple_music_url(cleaned)
         valid_cleaned_urls.append(cleaned)
 
     # 2. Canonical artist root collapsing & preview discovery
@@ -736,6 +1061,10 @@ def normalize_harvested_links(raw_urls: list[str]) -> list[dict]:
                 canonical_url = f"https://{hostname}"
                 if any(p in segments for p in ("album", "track")):
                     preview_sample = u
+
+        # Apple Music collapsing & regional normalization
+        elif hostname in ("music.apple.com", "itunes.apple.com"):
+            canonical_url = normalize_apple_music_url(u)
 
         # YouTube collapsing: https://www.youtube.com/@handle
         elif hostname in ("youtube.com", "www.youtube.com", "m.youtube.com"):
@@ -811,26 +1140,88 @@ def harvest(query_or_url: str) -> dict:
         # Also search MusicBrainz if we have a title
         if title:
             mb_data = search_musicbrainz_artist(title)
-            discovered_urls.extend(mb_data["links"])
-            if mb_data["bio"] and not description:
+            discovered_urls.extend(mb_data.get("links", []))
+            if mb_data.get("bio") and not description:
                 description = mb_data["bio"]
-    else:
-        # Text query (e.g. "oopsyseason uk")
-        mb_data = search_musicbrainz_artist(raw_query)
-        title = mb_data["name"] or raw_query
-        description = mb_data["bio"]
-        discovered_urls.extend(mb_data["links"])
 
-        # If MusicBrainz provided links, spider the first candidate
-        if discovered_urls:
-            seed = discovered_urls[0]
-            web_data = extract_links_from_webpage(seed)
-            if not avatar_url:
-                avatar_url = web_data["avatar_url"]
-            if not description:
-                description = web_data["description"]
-            discovered_urls.extend(web_data["links"])
-            discovered_urls.extend(web_data["same_as_links"])
+        # Second-hop spidering for is_url: if page links to a link-in-bio
+        spidered = {normalize_url(raw_query)}
+        bio_candidates = [
+            u for u in discovered_urls
+            if is_link_in_bio(u) and normalize_url(u) not in spidered
+        ]
+        for bio_u in bio_candidates[:2]:
+            spidered.add(normalize_url(bio_u))
+            try:
+                bio_data = extract_links_from_webpage(bio_u)
+                discovered_urls.extend(bio_data.get("links", []))
+                discovered_urls.extend(bio_data.get("rel_me_links", []))
+                discovered_urls.extend(bio_data.get("same_as_links", []))
+            except Exception:
+                pass
+    else:
+        # Text query (e.g. "Dev Lemons" or "Dizzee Rascal")
+        mb_data = search_musicbrainz_artist(raw_query)
+        title = mb_data.get("name") or raw_query
+        description = mb_data.get("bio", "")
+        discovered_urls.extend(mb_data.get("links", []))
+
+        # Fallback to iTunes & Wikidata if MusicBrainz returned zero URLs
+        if not discovered_urls:
+            itunes_data = search_itunes_artist(raw_query)
+            if itunes_data.get("name") and title == raw_query:
+                title = itunes_data["name"]
+            discovered_urls.extend(itunes_data.get("links", []))
+
+            wikidata_data = search_wikidata_official_links(raw_query)
+            if wikidata_data.get("name") and title == raw_query:
+                title = wikidata_data["name"]
+            if wikidata_data.get("bio") and not description:
+                description = wikidata_data["bio"]
+            discovered_urls.extend(wikidata_data.get("links", []))
+
+        # Second-hop spidering of discovered official personal websites & link-in-bio URLs:
+        spidered = set()
+        candidates = [u for u in discovered_urls if is_official_or_link_in_bio(u)]
+        if not candidates and discovered_urls:
+            candidates = [discovered_urls[0]]
+
+        for target in candidates[:3]:
+            norm_t = normalize_url(target)
+            if norm_t in spidered:
+                continue
+            spidered.add(norm_t)
+            try:
+                sub_web = extract_links_from_webpage(target)
+                if sub_web.get("avatar_url") and not avatar_url:
+                    avatar_url = sub_web["avatar_url"]
+                if sub_web.get("description") and not description:
+                    description = sub_web["description"]
+                discovered_urls.extend(sub_web.get("links", []))
+                discovered_urls.extend(sub_web.get("rel_me_links", []))
+                discovered_urls.extend(sub_web.get("same_as_links", []))
+
+                # If this site linked to a link-in-bio URL that hasn't been spidered, check it too
+                for next_u in sub_web.get("links", []):
+                    if is_link_in_bio(next_u) and normalize_url(next_u) not in spidered:
+                        spidered.add(normalize_url(next_u))
+                        bio_web = extract_links_from_webpage(next_u)
+                        discovered_urls.extend(bio_web.get("links", []))
+                        discovered_urls.extend(bio_web.get("rel_me_links", []))
+                        discovered_urls.extend(bio_web.get("same_as_links", []))
+                        break
+            except Exception as exc:
+                logger.debug("Second-hop spidering failed for %s: %s", target, exc)
+
+        # Check for streaming links to expand via Odesli if not already done
+        if not any("odesli.co" in u or "song.link" in u for u in discovered_urls):
+            music_candidates = [
+                u for u in discovered_urls
+                if any(d in u for d in ("spotify.com", "soundcloud.com", "music.apple.com"))
+            ]
+            if music_candidates:
+                odesli_results = resolve_odesli_links(music_candidates[0])
+                discovered_urls.extend(odesli_results)
 
     normalized_links = normalize_harvested_links(discovered_urls)
 
