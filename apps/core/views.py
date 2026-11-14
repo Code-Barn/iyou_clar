@@ -820,6 +820,169 @@ class VerifyView(LoginRequiredMixin, View):
         )
 
 
+class CreatorLineageUpdateView(LoginRequiredMixin, View):
+    def post(self, request, creator_id):
+        creator = get_object_or_404(Creator, pk=creator_id)
+
+        # Authorization: is_staff or verified claim owner when ACTIVE
+        is_staff = request.user.is_staff
+        is_owner = False
+        if creator.lifecycle_status == "ACTIVE" and (
+            creator.is_verified or creator.claimed_by_did
+        ):
+            user_identities = {
+                request.user.username,
+                getattr(request.user, "did", None),
+                f"nostr:{request.user.username}",
+            }
+            if creator.claimed_by_did in user_identities or any(
+                creator.claimed_by_did and creator.claimed_by_did.endswith(u)
+                for u in user_identities
+                if u
+            ):
+                is_owner = True
+
+        if not (is_staff or is_owner):
+            return JsonResponse(
+                {
+                    "valid": False,
+                    "error": "Unauthorized. Staff or active verified owner permissions required.",
+                },
+                status=403,
+            )
+
+        # Parse request data (JSON or Form)
+        if request.content_type == "application/json" or (
+            request.body and request.body.strip().startswith(b"{")
+        ):
+            try:
+                data = json.loads(request.body.decode("utf-8"))
+            except Exception:
+                return JsonResponse(
+                    {"valid": False, "error": "Invalid JSON payload."},
+                    status=400,
+                )
+        else:
+            data = request.POST
+
+        update_fields = []
+
+        # 1. entity_kind
+        if "entity_kind" in data:
+            entity_kind = data.get("entity_kind")
+            valid_kinds = dict(Creator.ENTITY_KIND_CHOICES)
+            if entity_kind not in valid_kinds:
+                return JsonResponse(
+                    {
+                        "valid": False,
+                        "error": f"Invalid entity_kind. Choices: {list(valid_kinds.keys())}",
+                    },
+                    status=400,
+                )
+            creator.entity_kind = entity_kind
+            update_fields.append("entity_kind")
+
+        # 2. lifecycle_status
+        if "lifecycle_status" in data:
+            lifecycle_status = data.get("lifecycle_status")
+            valid_statuses = dict(Creator.LIFECYCLE_STATUS_CHOICES)
+            if lifecycle_status not in valid_statuses:
+                return JsonResponse(
+                    {
+                        "valid": False,
+                        "error": f"Invalid lifecycle_status. Choices: {list(valid_statuses.keys())}",
+                    },
+                    status=400,
+                )
+            creator.lifecycle_status = lifecycle_status
+            update_fields.append("lifecycle_status")
+
+        # 3. successor_to_id
+        if "successor_to_id" in data:
+            succ_id = data.get("successor_to_id")
+            if not succ_id or str(succ_id).strip().lower() in ("", "none", "null"):
+                creator.successor_to = None
+                update_fields.append("successor_to")
+            else:
+                try:
+                    succ_uuid = uuid.UUID(str(succ_id).strip())
+                except (ValueError, TypeError):
+                    return JsonResponse(
+                        {"valid": False, "error": "Invalid successor_to_id UUID."},
+                        status=400,
+                    )
+
+                if succ_uuid == creator.pk:
+                    return JsonResponse(
+                        {
+                            "valid": False,
+                            "error": "Creator cannot be a successor to itself.",
+                        },
+                        status=400,
+                    )
+
+                successor_creator = Creator.objects.filter(pk=succ_uuid).first()
+                if not successor_creator:
+                    return JsonResponse(
+                        {"valid": False, "error": "Successor creator not found."},
+                        status=404,
+                    )
+
+                creator.successor_to = successor_creator
+                update_fields.append("successor_to")
+
+        if update_fields:
+            creator.save(update_fields=update_fields)
+
+        # 4. member_ids (ManyToManyField)
+        if "member_ids" in data:
+            if hasattr(data, "getlist") and not isinstance(data, dict):
+                raw_members = data.getlist("member_ids")
+            else:
+                raw_members = data.get("member_ids")
+
+            if isinstance(raw_members, str):
+                raw_members = [m.strip() for m in raw_members.split(",") if m.strip()]
+            elif not isinstance(raw_members, list):
+                raw_members = []
+
+            member_uuids = []
+            for m in raw_members:
+                if not m:
+                    continue
+                try:
+                    m_uuid = uuid.UUID(str(m).strip())
+                    if m_uuid != creator.pk:
+                        member_uuids.append(m_uuid)
+                except (ValueError, TypeError):
+                    pass
+
+            members_qs = Creator.objects.filter(pk__in=member_uuids)
+            creator.members.set(members_qs)
+
+        return JsonResponse(
+            {
+                "valid": True,
+                "creator_id": str(creator.id),
+                "name": creator.name,
+                "entity_kind": creator.entity_kind,
+                "lifecycle_status": creator.lifecycle_status,
+                "successor_to": (
+                    {
+                        "id": str(creator.successor_to.id),
+                        "name": creator.successor_to.name,
+                    }
+                    if creator.successor_to
+                    else None
+                ),
+                "members": [
+                    {"id": str(m.id), "name": m.name}
+                    for m in creator.members.all()
+                ],
+            }
+        )
+
+
 class CuratorPublicRosterView(TemplateView):
     template_name = "core/curator_roster.html"
 
