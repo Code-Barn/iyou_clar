@@ -61,6 +61,11 @@ urlpatterns = [
         name="scout_preview",
     ),
     path(
+        "api/v1/scout/inspect-url/",
+        views.ScoutInspectUrlView.as_view(),
+        name="scout_inspect_url",
+    ),
+    path(
         "api/v1/scout/commit/",
         views.ScoutCommitView.as_view(),
         name="scout_commit",

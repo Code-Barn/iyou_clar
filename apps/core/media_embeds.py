@@ -124,3 +124,14 @@ def get_creator_preview(social_links) -> dict | None:
             }
 
     return None
+
+
+def get_embed_preview(url: str) -> str | None:
+    """Derives an instant embed URL (YouTube, Spotify, SoundCloud) without network calls.
+
+    Returns None if the URL cannot be directly embedded.
+    """
+    if not url or not isinstance(url, str):
+        return None
+    return get_embed_url("", url)
+

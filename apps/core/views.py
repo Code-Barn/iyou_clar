@@ -1,7 +1,9 @@
 import concurrent.futures
 import json
+import logging
 from urllib.parse import parse_qs, urlparse
 
+import requests
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.mixins import LoginRequiredMixin
@@ -25,7 +27,13 @@ from django.views.generic import FormView, TemplateView
 
 from .crypto import verify_attestation_signature
 from .forms import CreatorSuggestionForm, extract_handle_display
-from .media_embeds import get_creator_preview
+from .harvester import (
+    UnsafeTargetError,
+    extract_links_from_webpage,
+    safe_fetch_url,
+    validate_public_url,
+)
+from .media_embeds import get_creator_preview, get_embed_preview
 from .models import (
     Creator,
     CreatorTagAttestation,
@@ -38,6 +46,8 @@ from .models import (
 from .nostr import decode_npub
 from .scout import scout_creator_candidate
 from .scraper import verify_token_in_profile
+
+logger = logging.getLogger(__name__)
 
 UserModel = get_user_model()
 
@@ -983,6 +993,61 @@ class ScoutPreviewView(View):
             "valid": True,
             "results": results,
             "candidates": results,
+        })
+
+
+class ScoutInspectUrlView(View):
+    def post(self, request):
+        if not request.user.is_authenticated:
+            return JsonResponse({"error": "Authentication required."}, status=401)
+
+        try:
+            body = json.loads(request.body)
+        except Exception:
+            return JsonResponse({"error": "Invalid JSON payload."}, status=400)
+
+        raw_url = (body.get("url") or "").strip()
+        if not raw_url:
+            return JsonResponse({"error": "URL parameter is required."}, status=400)
+
+        # 1. SSRF validation
+        try:
+            validated_url = validate_public_url(raw_url)
+        except UnsafeTargetError as exc:
+            return JsonResponse({"valid": False, "error": str(exc)}, status=400)
+
+        # 2. Instant embed derivation (YouTube, Spotify, SoundCloud)
+        embed_url = get_embed_preview(validated_url) or ""
+
+        # 3. Lightweight 3-second SSRF-safe metadata fetch
+        status_code = 200
+        title = ""
+        description = ""
+        image = ""
+
+        try:
+            final_url, html_text, _ = safe_fetch_url(validated_url, timeout=3.0)
+            meta = extract_links_from_webpage(final_url, html_text=html_text)
+            title = meta.get("title", "")
+            description = meta.get("description", "")
+            image = meta.get("avatar_url", "")
+        except requests.HTTPError as http_err:
+            if http_err.response is not None:
+                status_code = http_err.response.status_code
+            else:
+                status_code = 500
+        except Exception as exc:
+            logger.debug("Inspect URL fetch failed for %s: %s", validated_url, exc)
+            status_code = 0
+
+        return JsonResponse({
+            "valid": True,
+            "url": raw_url,
+            "status_code": status_code,
+            "title": title,
+            "description": description,
+            "image": image,
+            "embed_url": embed_url,
         })
 
 

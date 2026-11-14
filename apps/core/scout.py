@@ -141,10 +141,13 @@ def scout_creator_candidate(query_or_url: str) -> dict:
         candidate_links = []
         for lnk in harvested_links:
             item = dict(lnk)
+            is_primary_tier = (item.get("tier", "primary") == "primary")
             if verified_selected_norms:
-                item["selected"] = normalize_url(lnk["url"]) in verified_selected_norms
+                item["selected"] = (
+                    normalize_url(lnk["url"]) in verified_selected_norms
+                ) and is_primary_tier
             else:
-                item["selected"] = True
+                item["selected"] = is_primary_tier
             candidate_links.append(item)
     else:
         # Deterministic Fallback
@@ -156,7 +159,10 @@ def scout_creator_candidate(query_or_url: str) -> dict:
         bio = harvest_data.get("description", "")
         pillar = infer_fallback_pillar(harvested_links)
         tags = []
-        candidate_links = [dict(lnk, selected=True) for lnk in harvested_links]
+        candidate_links = [
+            dict(lnk, selected=(lnk.get("tier", "primary") == "primary"))
+            for lnk in harvested_links
+        ]
 
     if not pillar:
         pillar = infer_fallback_pillar(harvested_links)

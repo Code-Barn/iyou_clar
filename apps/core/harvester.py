@@ -359,6 +359,134 @@ def search_musicbrainz_artist(query: str) -> dict:
     return result
 
 
+DENIED_ASSET_EXTENSIONS = (
+    ".jpg",
+    ".jpeg",
+    ".png",
+    ".gif",
+    ".svg",
+    ".webp",
+    ".ico",
+    ".css",
+    ".js",
+    ".pdf",
+    ".xml",
+    ".json",
+)
+
+DENIED_PATH_SEGMENTS = {
+    "login",
+    "logout",
+    "signin",
+    "signup",
+    "register",
+    "cart",
+    "checkout",
+    "settings",
+    "account",
+    "help",
+    "support",
+    "partner",
+    "partners",
+    "downloading",
+    "privacy",
+    "terms",
+    "tos",
+    "about",
+    "contact",
+    "search",
+    "explore",
+    "discover",
+    "tag",
+    "tags",
+}
+
+BARE_PLATFORM_HOSTS = {
+    "bandcamp.com",
+    "www.bandcamp.com",
+    "youtube.com",
+    "www.youtube.com",
+    "m.youtube.com",
+    "soundcloud.com",
+    "www.soundcloud.com",
+    "spotify.com",
+    "www.spotify.com",
+    "open.spotify.com",
+    "x.com",
+    "www.x.com",
+    "twitter.com",
+    "www.twitter.com",
+    "instagram.com",
+    "www.instagram.com",
+    "tiktok.com",
+    "www.tiktok.com",
+    "facebook.com",
+    "www.facebook.com",
+    "music.apple.com",
+}
+
+DENIED_SUBDOMAINS_PATTERNS = (
+    "get.bandcamp.help",
+    "daily.bandcamp.com",
+)
+
+
+def is_noise_url(url: str) -> bool:
+    """Returns True if the URL is static asset noise, platform navigation/chrome, or bare root."""
+    if not url or not isinstance(url, str):
+        return True
+    try:
+        parsed = urlparse(url.strip())
+    except Exception:
+        return True
+
+    hostname = (parsed.hostname or "").lower()
+    if not hostname:
+        return True
+
+    # 1. Utility subdomains
+    if (
+        hostname in DENIED_SUBDOMAINS_PATTERNS
+        or hostname.endswith(".bandcamp.help")
+        or hostname.endswith(".help")
+    ):
+        return True
+    if hostname.startswith(("help.", "support.", "get.", "status.", "api.")):
+        return True
+
+    # 2. Static asset extensions
+    path = parsed.path.lower()
+    if any(path.endswith(ext) for ext in DENIED_ASSET_EXTENSIONS):
+        return True
+
+    # 3. Denied utility path segments
+    segments = [p.lower() for p in parsed.path.strip("/").split("/") if p]
+    if any(seg in DENIED_PATH_SEGMENTS for seg in segments):
+        return True
+
+    # 4. Bare platform homepages without artist path or artist subdomain
+    if hostname in BARE_PLATFORM_HOSTS:
+        if not segments:
+            return True
+
+    return False
+
+
+def format_domain_display(url: str) -> str:
+    """Returns clean netloc + path stripped of https://www."""
+    try:
+        parsed = urlparse(url)
+        netloc = (parsed.hostname or parsed.netloc or "").lower()
+        if netloc.startswith("www."):
+            netloc = netloc[4:]
+        path = parsed.path.rstrip("/")
+        if path:
+            return f"{netloc}{path}"
+        return netloc
+    except Exception:
+        return url
+
+
 def detect_platform_slug(url: str) -> str:
     """Maps a target URL to a canonical SocialPlatform slug."""
     try:
@@ -376,6 +504,8 @@ def detect_platform_slug(url: str) -> str:
         return "bandcamp"
     if "soundcloud.com" in domain:
         return "soundcloud"
+    if "music.apple.com" in domain or "itunes.apple.com" in domain:
+        return "apple_music"
     if any(d in domain for d in ("twitter.com", "x.com")):
         return "x_twitter"
     if url.startswith("nostr:") or any(
@@ -398,50 +528,249 @@ def detect_platform_slug(url: str) -> str:
     return "custom_web"
 
 
+def classify_link(
+    url: str,
+    platform_cache: dict | None = None,
+    preview_url: str | None = None,
+) -> dict:
+    """Classifies a URL into a rich dict with tier, domain_display, and handle_display."""
+    parsed = urlparse(url)
+    hostname = (parsed.hostname or "").lower()
+    netloc = hostname
+    if netloc.startswith("www."):
+        netloc = netloc[4:]
+    path = parsed.path.strip("/")
+    segments = [s for s in path.split("/") if s]
+
+    domain_display = format_domain_display(url)
+    tier = "primary"
+    handle_display = ""
+    platform_slug = detect_platform_slug(url)
+
+    # 1. Instagram
+    if "instagram.com" in netloc:
+        handle = segments[0].removeprefix("@") if segments else ""
+        handle_display = f"Instagram · @{handle}" if handle else "Instagram"
+        tier = "primary"
+        platform_slug = "custom_web"
+
+    # 2. TikTok
+    elif "tiktok.com" in netloc:
+        handle = segments[0].removeprefix("@") if segments else ""
+        handle_display = f"TikTok · @{handle}" if handle else "TikTok"
+        tier = "primary"
+        platform_slug = "custom_web"
+
+    # 3. Apple Music: music.apple.com/.../<name>/<id> -> "Apple Music · <name>"
+    elif "music.apple.com" in netloc or "itunes.apple.com" in netloc:
+        name = "Artist"
+        if "artist" in segments:
+            idx = segments.index("artist")
+            if idx + 1 < len(segments):
+                name = segments[idx + 1]
+        elif segments:
+            name = segments[-1]
+        handle_display = f"Apple Music · {name}"
+        tier = "primary"
+        platform_slug = "apple_music"
+
+    # 4. Discogs: discogs.com/artist/<id>-<slug> -> "Discogs · <slug or id>"
+    elif "discogs.com" in netloc:
+        slug_or_id = "Artist"
+        if "artist" in segments:
+            idx = segments.index("artist")
+            if idx + 1 < len(segments):
+                raw_art = segments[idx + 1]
+                if "-" in raw_art:
+                    slug_or_id = raw_art.split("-", 1)[1]
+                else:
+                    slug_or_id = raw_art
+        elif segments:
+            slug_or_id = segments[-1]
+        handle_display = f"Discogs · {slug_or_id}"
+        tier = "reference"
+        platform_slug = "custom_web"
+
+    # 5. AllMusic: allmusic.com/artist/<slug>-mn... -> "AllMusic · <slug>"
+    elif "allmusic.com" in netloc:
+        slug = "Artist"
+        if "artist" in segments:
+            idx = segments.index("artist")
+            if idx + 1 < len(segments):
+                raw_art = segments[idx + 1]
+                slug = re.sub(r"-mn\d+$", "", raw_art, flags=re.IGNORECASE)
+        elif segments:
+            slug = segments[-1]
+        handle_display = f"AllMusic · {slug}"
+        tier = "reference"
+        platform_slug = "custom_web"
+
+    # 6. Wikidata: wikidata.org/wiki/<qid> -> "Wikidata · <qid>"
+    elif "wikidata.org" in netloc:
+        qid = segments[-1] if segments else "Entity"
+        handle_display = f"Wikidata · {qid}"
+        tier = "reference"
+        platform_slug = "custom_web"
+
+    # 7. VIAF Authority: viaf.org/viaf/<id> -> "VIAF Authority · <id>"
+    elif "viaf.org" in netloc:
+        viaf_id = segments[-1] if segments else "ID"
+        handle_display = f"VIAF Authority · {viaf_id}"
+        tier = "reference"
+        platform_slug = "custom_web"
+
+    # 8. Genius: genius.com/artists/<slug> -> "Genius · <slug>"
+    elif "genius.com" in netloc:
+        slug = segments[-1] if segments else "Artist"
+        handle_display = f"Genius · {slug}"
+        tier = "reference"
+        platform_slug = "custom_web"
+
+    # 9. MusicBrainz
+    elif "musicbrainz.org" in netloc:
+        mbid = segments[-1] if segments else "Artist"
+        handle_display = f"MusicBrainz · {mbid[:8]}"
+        tier = "reference"
+        platform_slug = "custom_web"
+
+    # 10. Wikipedia
+    elif "wikipedia.org" in netloc:
+        title = segments[-1].replace("_", " ") if segments else "Article"
+        handle_display = f"Wikipedia · {title}"
+        tier = "reference"
+        platform_slug = "custom_web"
+
+    # 11. Standard platforms with SocialPlatform lookup
+    else:
+        platform_obj = platform_cache.get(platform_slug) if platform_cache else None
+        if not platform_obj:
+            platform_obj = SocialPlatform(
+                label=platform_slug.replace("_", " ").title(),
+                slug=platform_slug,
+                icon_slug=platform_slug[:3],
+            )
+        handle_display = extract_handle_display(platform_obj, url)
+        tier = "primary"
+
+    # Derive platform label & icon
+    platform_obj = platform_cache.get(platform_slug) if platform_cache else None
+    if platform_obj:
+        platform_label = platform_obj.label
+        platform_icon = platform_obj.icon_slug
+    else:
+        if platform_slug == "custom_web":
+            platform_label = "Web"
+            platform_icon = "web"
+        elif platform_slug == "apple_music":
+            platform_label = "Apple Music"
+            platform_icon = "app"
+        else:
+            platform_label = platform_slug.replace("_", " ").title()
+            platform_icon = platform_slug[:3]
+
+    from .media_embeds import get_embed_preview
+
+    derived_preview = preview_url or get_embed_preview(url)
+
+    return {
+        "url": url,
+        "domain_display": domain_display,
+        "handle_display": handle_display,
+        "platform_slug": platform_slug,
+        "platform_label": platform_label,
+        "platform_icon": platform_icon,
+        "tier": tier,
+        "preview_url": derived_preview,
+        "is_primary": False,
+    }
+
+
 def normalize_harvested_links(raw_urls: list[str]) -> list[dict]:
-    """Cleans tracking params, matches platforms, derives handles, and deduplicates URLs."""
-    platform_cache = {p.slug: p for p in SocialPlatform.objects.all()}
+    """Cleans tracking params, prunes noise, collapses roots, and derives classifications."""
+    try:
+        platform_cache = {p.slug: p for p in SocialPlatform.objects.all()}
+    except Exception:
+        platform_cache = {}
 
-    seen_normalized = set()
-    results = []
-
+    # 1. Prune noise URLs and clean tracking parameters
+    valid_cleaned_urls: list[str] = []
     for raw in raw_urls:
         if not raw or not isinstance(raw, str):
             continue
         raw = raw.strip()
         if not raw.startswith(("http://", "https://", "nostr:")):
             continue
-
-        cleaned = clean_tracking_params(raw)
-        norm_key = normalize_url(cleaned)
-
-        if norm_key in seen_normalized:
+        if is_noise_url(raw):
             continue
-        seen_normalized.add(norm_key)
+        cleaned = clean_tracking_params(raw)
+        valid_cleaned_urls.append(cleaned)
 
-        slug = detect_platform_slug(cleaned)
-        platform_obj = platform_cache.get(slug)
+    # 2. Canonical artist root collapsing & preview discovery
+    canonical_entries: dict[str, dict] = {}
+    ordered_keys: list[str] = []
 
-        if not platform_obj:
-            # Fallback or create proxy object
-            platform_obj = SocialPlatform(
-                label=slug.replace("_", " ").title(),
-                slug=slug,
-                icon_slug=slug[:3],
-            )
+    for u in valid_cleaned_urls:
+        if u.startswith("nostr:"):
+            key = u
+            if key not in canonical_entries:
+                canonical_entries[key] = {"canonical_url": u, "preview_url": None}
+                ordered_keys.append(key)
+            continue
 
-        handle = extract_handle_display(platform_obj, cleaned)
+        parsed = urlparse(u)
+        hostname = (parsed.hostname or "").lower()
+        path = parsed.path.strip("/")
+        segments = [s for s in path.split("/") if s]
 
-        results.append({
-            "platform_slug": slug,
-            "platform_label": platform_obj.label,
-            "platform_icon": platform_obj.icon_slug,
-            "url": cleaned,
-            "handle_display": handle,
-            "is_primary": False,
-        })
+        canonical_url = u
+        preview_sample = None
+
+        # Bandcamp collapsing: https://<artist>.bandcamp.com
+        if hostname.endswith(".bandcamp.com") and hostname not in (
+            "bandcamp.com",
+            "www.bandcamp.com",
+            "daily.bandcamp.com",
+        ):
+            subdomain = hostname.removesuffix(".bandcamp.com")
+            if subdomain not in ("www", "daily", "get", "status", "api"):
+                canonical_url = f"https://{hostname}"
+                if any(p in segments for p in ("album", "track")):
+                    preview_sample = u
+
+        # YouTube collapsing: https://www.youtube.com/@handle
+        elif hostname in ("youtube.com", "www.youtube.com", "m.youtube.com"):
+            if segments and segments[0].startswith("@"):
+                handle_seg = segments[0]
+                canonical_url = f"https://www.youtube.com/{handle_seg}"
+            elif len(segments) >= 2 and segments[0] in ("c", "channel", "user"):
+                canonical_url = f"https://www.youtube.com/{segments[0]}/{segments[1]}"
+            elif "watch" in segments or parsed.query:
+                canonical_url = u
+                preview_sample = u
+
+        norm_key = normalize_url(canonical_url)
+        if norm_key not in canonical_entries:
+            canonical_entries[norm_key] = {
+                "canonical_url": canonical_url,
+                "preview_url": preview_sample,
+            }
+            ordered_keys.append(norm_key)
+        else:
+            if preview_sample and not canonical_entries[norm_key]["preview_url"]:
+                canonical_entries[norm_key]["preview_url"] = preview_sample
+
+    # 3. Classify and format each entry
+    results = []
+    for norm_key in ordered_keys:
+        entry = canonical_entries[norm_key]
+        c_url = entry["canonical_url"]
+        p_url = entry["preview_url"]
+
+        classified = classify_link(c_url, platform_cache=platform_cache, preview_url=p_url)
+        results.append(classified)
 
     return results
+
 
 
 def harvest(query_or_url: str) -> dict:

@@ -2220,6 +2220,186 @@ class PWAAndBrandAssetIntegrationTest(TestCase):
         self.assertIn("AGPL-3.0", html)
 
 
+class SmartScoutHarvesterFilteringAndInspectionTest(TestCase):
+    def setUp(self):
+        self.user = UserModel.objects.create_user(
+            username="scout_curator",
+            email="scout@example.com",
+            password="testpassword123",
+        )
+
+    def test_harvester_noise_pruning(self):
+        from .harvester import normalize_harvested_links
+
+        noise_urls = [
+            "https://bandcamp.com/login",
+            "https://bandcamp.com/logout",
+            "https://devlemons.bandcamp.com/cart",
+            "https://devlemons.bandcamp.com/settings",
+            "https://get.bandcamp.help/hc/en-us",
+            "https://devlemons.bandcamp.com/album-art.jpg",
+            "https://devlemons.bandcamp.com/logo.svg",
+            "https://www.youtube.com",  # bare root
+            "https://bandcamp.com",  # bare root
+        ]
+        results = normalize_harvested_links(noise_urls)
+        self.assertEqual(len(results), 0)
+
+    def test_bandcamp_canonical_root_collapsing(self):
+        from .harvester import normalize_harvested_links
+
+        urls = [
+            "https://devlemons.bandcamp.com/album/delusional",
+            "https://devlemons.bandcamp.com/track/night-owl",
+            "https://devlemons.bandcamp.com/track/cyberpunk",
+            "https://devlemons.bandcamp.com",
+        ]
+        results = normalize_harvested_links(urls)
+        # Should collapse into a single canonical entry
+        self.assertEqual(len(results), 1)
+        item = results[0]
+        self.assertEqual(item["url"], "https://devlemons.bandcamp.com")
+        self.assertEqual(item["domain_display"], "devlemons.bandcamp.com")
+        self.assertEqual(item["handle_display"], "devlemons")
+        self.assertEqual(item["platform_slug"], "bandcamp")
+        self.assertEqual(item["tier"], "primary")
+        self.assertEqual(item["preview_url"], "https://devlemons.bandcamp.com/album/delusional")
+
+    def test_youtube_subpath_canonical_root_collapsing(self):
+        from .harvester import normalize_harvested_links
+
+        urls = [
+            "https://www.youtube.com/@devlemons/videos",
+            "https://www.youtube.com/@devlemons/shorts",
+            "https://www.youtube.com/@devlemons/releases",
+            "https://www.youtube.com/@devlemons",
+        ]
+        results = normalize_harvested_links(urls)
+        self.assertEqual(len(results), 1)
+        item = results[0]
+        self.assertEqual(item["url"], "https://www.youtube.com/@devlemons")
+        self.assertEqual(item["domain_display"], "youtube.com/@devlemons")
+        self.assertEqual(item["handle_display"], "@devlemons")
+        self.assertEqual(item["platform_slug"], "youtube")
+        self.assertEqual(item["tier"], "primary")
+
+    def test_reference_tier_classification_and_humanized_labels(self):
+        from .harvester import normalize_harvested_links
+
+        urls = [
+            "https://www.discogs.com/artist/18143030",
+            "https://www.wikidata.org/wiki/Q108749321",
+            "https://viaf.org/viaf/18143030",
+            "https://www.allmusic.com/artist/dev-lemons-mn0003889123",
+            "https://genius.com/artists/Dev-lemons",
+            "https://www.instagram.com/devlemons",
+            "https://www.tiktok.com/@devlemons",
+            "https://music.apple.com/us/artist/dev-lemons/152912345",
+        ]
+        results = normalize_harvested_links(urls)
+        by_domain = {r["domain_display"]: r for r in results}
+
+        # Discogs: tier="reference", handle="Discogs · 18143030"
+        discogs = by_domain["discogs.com/artist/18143030"]
+        self.assertEqual(discogs["tier"], "reference")
+        self.assertEqual(discogs["handle_display"], "Discogs · 18143030")
+
+        # Wikidata: tier="reference", handle="Wikidata · Q108749321"
+        wikidata = by_domain["wikidata.org/wiki/Q108749321"]
+        self.assertEqual(wikidata["tier"], "reference")
+        self.assertEqual(wikidata["handle_display"], "Wikidata · Q108749321")
+
+        # VIAF: tier="reference", handle="VIAF Authority · 18143030"
+        viaf = by_domain["viaf.org/viaf/18143030"]
+        self.assertEqual(viaf["tier"], "reference")
+        self.assertEqual(viaf["handle_display"], "VIAF Authority · 18143030")
+
+        # AllMusic: tier="reference", handle="AllMusic · dev-lemons"
+        allmusic = by_domain["allmusic.com/artist/dev-lemons-mn0003889123"]
+        self.assertEqual(allmusic["tier"], "reference")
+        self.assertEqual(allmusic["handle_display"], "AllMusic · dev-lemons")
+
+        # Genius: tier="reference", handle="Genius · Dev-lemons"
+        genius = by_domain["genius.com/artists/Dev-lemons"]
+        self.assertEqual(genius["tier"], "reference")
+        self.assertEqual(genius["handle_display"], "Genius · Dev-lemons")
+
+        # Instagram: tier="primary", handle="Instagram · @devlemons"
+        instagram = by_domain["instagram.com/devlemons"]
+        self.assertEqual(instagram["tier"], "primary")
+        self.assertEqual(instagram["handle_display"], "Instagram · @devlemons")
+
+        # TikTok: tier="primary", handle="TikTok · @devlemons"
+        tiktok = by_domain["tiktok.com/@devlemons"]
+        self.assertEqual(tiktok["tier"], "primary")
+        self.assertEqual(tiktok["handle_display"], "TikTok · @devlemons")
+
+        # Apple Music: tier="primary", handle="Apple Music · dev-lemons"
+        apple = by_domain["music.apple.com/us/artist/dev-lemons/152912345"]
+        self.assertEqual(apple["tier"], "primary")
+        self.assertEqual(apple["handle_display"], "Apple Music · dev-lemons")
+
+    def test_scout_inspect_url_endpoint_ssrf_blocking(self):
+        self.client.force_login(self.user)
+        # 1. Loopback blocking
+        resp_loopback = self.client.post(
+            reverse("core:scout_inspect_url"),
+            data=json.dumps({"url": "http://127.0.0.1:8000/internal"}),
+            content_type="application/json",
+        )
+        self.assertEqual(resp_loopback.status_code, 400)
+        data = resp_loopback.json()
+        self.assertFalse(data.get("valid"))
+        self.assertIn("Security check failed", data.get("error", ""))
+
+        # 2. Private IP blocking
+        resp_private = self.client.post(
+            reverse("core:scout_inspect_url"),
+            data=json.dumps({"url": "http://192.168.1.1/admin"}),
+            content_type="application/json",
+        )
+        self.assertEqual(resp_private.status_code, 400)
+        self.assertFalse(resp_private.json().get("valid"))
+
+    @unittest.mock.patch("apps.core.views.safe_fetch_url")
+    def test_scout_inspect_url_valid_metadata_and_embed(self, mock_fetch):
+        self.client.force_login(self.user)
+        mock_html = """
+        <html>
+        <head>
+          <title>Dev Lemons Official</title>
+          <meta property="og:title" content="Dev Lemons - Musician & Creator" />
+          <meta property="og:description" content="Independent alt-pop producer." />
+          <meta property="og:image" content="https://example.com/devlemons.jpg" />
+        </head>
+        <body><h1>Hello</h1></body>
+        </html>
+        """
+        mock_fetch.return_value = ("https://example.com/devlemons", mock_html, {})
+
+        resp = self.client.post(
+            reverse("core:scout_inspect_url"),
+            data=json.dumps({"url": "https://example.com/devlemons"}),
+            content_type="application/json",
+        )
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertTrue(data.get("valid"))
+        self.assertEqual(data.get("status_code"), 200)
+        self.assertEqual(data.get("title"), "Dev Lemons - Musician & Creator")
+        self.assertEqual(data.get("description"), "Independent alt-pop producer.")
+        self.assertEqual(data.get("image"), "https://example.com/devlemons.jpg")
+
+    def test_scout_inspect_url_requires_auth(self):
+        resp = self.client.post(
+            reverse("core:scout_inspect_url"),
+            data=json.dumps({"url": "https://example.com"}),
+            content_type="application/json",
+        )
+        self.assertEqual(resp.status_code, 401)
+
+
+
 
 
 
