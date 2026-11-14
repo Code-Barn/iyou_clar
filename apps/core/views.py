@@ -1,6 +1,7 @@
 import concurrent.futures
 import json
 import logging
+import uuid
 from urllib.parse import parse_qs, urlparse
 
 import requests
@@ -245,9 +246,36 @@ class LeaderboardView(TemplateView):
                 for tag in c_tags_map.values()
             ]
 
+            social_links_data = [
+                {
+                    "platform__label": link.platform.label,
+                    "platform__slug": link.platform.slug,
+                    "platform__icon_slug": link.platform.icon_slug,
+                    "url": link.url,
+                    "handle_display": link.handle_display,
+                    "is_primary": link.is_primary,
+                    "is_verified": link.is_verified,
+                }
+                for link in c.social_links.select_related("platform").all()
+            ]
+            video_slugs = {"youtube", "odysee", "rumble", "blossom_mirror", "blossom"}
+            has_video = any(sl["platform__slug"] in video_slugs for sl in social_links_data)
+            art_keywords = ("visual", "art", "photography", "dance")
+            has_art = bool(c.avatar_blossom_hash) or any(
+                any(kw in (t["slug"].lower() + " " + t["label"].lower()) for kw in art_keywords)
+                for t in c_tags_serialized
+            ) or any(
+                any(kw in (cat["slug"].lower() + " " + cat["label"].lower()) for kw in art_keywords)
+                for cat in c.categories.values("label", "slug")
+            )
+
             creators_context.append({
                 "id": c.pk,
                 "name": c.name,
+                "slug_or_handle": c.slug_or_handle,
+                "has_video_links": has_video,
+                "has_art_media": has_art,
+                "member_ids_list": [str(m.pk) for m in c.members.all()],
                 "entity_kind": c.entity_kind,
                 "entity_kind_display": c.get_entity_kind_display(),
                 "lifecycle_status": c.lifecycle_status,

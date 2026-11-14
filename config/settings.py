@@ -43,6 +43,11 @@ CLAR_BASE_DOMAIN = env.str("CLAR_BASE_DOMAIN", default="clar.iyou.me")
 IDP_BASE_PUBLIC_URL = env.str("IDP_BASE_PUBLIC_URL", default="https://iyou.me")
 IDP_HOME_WS_URL = env.str("IDP_HOME_WS_URL", default="wss://home.iyou.me:9001/")
 
+# Cross-Satellite Satellite Jump URLs
+SHOW_BASE_URL = env.str("SHOW_BASE_URL", default="https://show.iyou.me")
+MUSE_BASE_URL = env.str("MUSE_BASE_URL", default="https://muse.iyou.me")
+LIFE_BASE_URL = env.str("LIFE_BASE_URL", default="https://life.iyou.me")
+
 # Smart Creator Scout (Grounded LLM Extractor)
 SCOUT_LLM_BASE_URL = env.str("SCOUT_LLM_BASE_URL", default="")
 SCOUT_LLM_API_KEY = env.str("SCOUT_LLM_API_KEY", default="")
@@ -93,6 +98,7 @@ TEMPLATES = [
                 "django.template.context_processors.request",
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
+                "apps.core.context_processors.ecosystem_urls",
             ],
         },
     },

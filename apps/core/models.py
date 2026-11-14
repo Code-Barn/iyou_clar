@@ -119,6 +119,41 @@ class Creator(models.Model):
             Q(creators=self) | Q(id__in=attested_tag_ids)
         ).distinct()
 
+    @property
+    def slug_or_handle(self):
+        """Returns clean handle without leading @, or slugified name."""
+        from django.utils.text import slugify
+
+        primary_link = (
+            self.social_links.filter(is_primary=True).first()
+            or self.social_links.first()
+        )
+        if primary_link and primary_link.handle_display:
+            clean = primary_link.handle_display.lstrip("@").strip()
+            if clean:
+                return clean
+        clean_name = slugify(self.name)
+        return clean_name or str(self.id)
+
+    @property
+    def has_video_links(self):
+        """Returns True if creator has video platform links or video mirrors."""
+        video_slugs = {"youtube", "odysee", "rumble", "blossom_mirror", "blossom"}
+        return self.social_links.filter(platform__slug__in=video_slugs).exists()
+
+    @property
+    def has_art_media(self):
+        """Returns True if creator has visual/art/photography/dance tags or Blossom media."""
+        if self.avatar_blossom_hash:
+            return True
+        art_keywords = ("visual", "art", "photography", "dance")
+        from django.db.models import Q
+
+        q = Q()
+        for kw in art_keywords:
+            q |= Q(slug__icontains=kw) | Q(label__icontains=kw)
+        return self.tags.filter(q).exists() or self.categories.filter(q).exists()
+
 
 class SocialPlatform(models.Model):
     label = models.CharField(max_length=100, unique=True)
