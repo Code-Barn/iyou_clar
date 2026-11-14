@@ -27,39 +27,62 @@
       </p>
     </div>
 
-    <!-- Sort Selector Track -->
-    <div class="flex flex-wrap items-center gap-1.5 text-xs font-mono">
-      <span class="text-slate-400 dark:text-slate-500 mr-1">Sort:</span>
-      <a href="?{% if active_tag_slug %}tag={{ active_tag_slug }}&{% elif active_pillar_slug %}pillar={{ active_pillar_slug }}&{% elif active_subject_slug %}subject={{ active_subject_slug }}&{% endif %}sort=total{% if active_view == "registry" %}&view=registry{% endif %}"
-         title="Most Rated: Total regional curator votes (1 vote = 1 pt)"
-         class="px-2.5 py-1 rounded transition-colors {% if active_sort == "total" %}bg-emerald-500 text-white font-bold dark:bg-emerald-500/20 dark:text-emerald-400 dark:border dark:border-emerald-500/40{% else %}bg-slate-200/70 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border border-slate-300/80 dark:border-slate-700{% endif %}">
-        Most Rated
-      </a>
-      <a href="?{% if active_tag_slug %}tag={{ active_tag_slug }}&{% elif active_pillar_slug %}pillar={{ active_pillar_slug }}&{% elif active_subject_slug %}subject={{ active_subject_slug }}&{% endif %}sort=conviction{% if active_view == "registry" %}&view=registry{% endif %}"
-         title="Conviction Discovery: total_regional_votes + num_one_placements (where #1 placements double-weight an artist's checkmark score)"
-         class="px-2.5 py-1 rounded transition-colors {% if active_sort == "conviction" %}bg-emerald-500 text-white font-bold dark:bg-emerald-500/20 dark:text-emerald-400 dark:border dark:border-emerald-500/40{% else %}bg-slate-200/70 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border border-slate-300/80 dark:border-slate-700{% endif %}">
-        ⚡ Conviction
-      </a>
-      <a href="?{% if active_tag_slug %}tag={{ active_tag_slug }}&{% elif active_pillar_slug %}pillar={{ active_pillar_slug }}&{% elif active_subject_slug %}subject={{ active_subject_slug }}&{% endif %}sort=dominance{% if active_view == "registry" %}&view=registry{% endif %}"
-         title="#1 Share %: num_one_placements / total_regional_votes (ordering creators with >= 2 votes ahead of single-vote ties)"
-         class="px-2.5 py-1 rounded transition-colors {% if active_sort == "dominance" %}bg-emerald-500 text-white font-bold dark:bg-emerald-500/20 dark:text-emerald-400 dark:border dark:border-emerald-500/40{% else %}bg-slate-200/70 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border border-slate-300/80 dark:border-slate-700{% endif %}">
-        #1 Share %
-      </a>
-      <a href="?{% if active_tag_slug %}tag={{ active_tag_slug }}&{% elif active_pillar_slug %}pillar={{ active_pillar_slug }}&{% elif active_subject_slug %}subject={{ active_subject_slug }}&{% endif %}sort=velocity{% if active_view == "registry" %}&view=registry{% endif %}"
-         title="Velocity: Total global curator votes across all regional footprints (formula: vote_count)"
-         class="px-2.5 py-1 rounded transition-colors {% if active_sort == "velocity" %}bg-emerald-500 text-white font-bold dark:bg-emerald-500/20 dark:text-emerald-400 dark:border dark:border-emerald-500/40{% else %}bg-slate-200/70 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border border-slate-300/80 dark:border-slate-700{% endif %}">
-        🔥 Velocity
-      </a>
+    <!-- Controls: Sort & Lifecycle Filters -->
+    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+      <!-- Sort Selector Track -->
+      <div class="flex flex-wrap items-center gap-1.5 text-xs font-mono">
+        <span class="text-slate-400 dark:text-slate-500 mr-1">Sort:</span>
+        <a href="?{% if active_tag_slug %}tag={{ active_tag_slug }}&{% elif active_pillar_slug %}pillar={{ active_pillar_slug }}&{% elif active_subject_slug %}subject={{ active_subject_slug }}&{% endif %}sort=total{% if active_view == "registry" %}&view=registry{% endif %}{% if active_lifecycle %}&lifecycle={{ active_lifecycle }}{% endif %}"
+           title="Most Rated: Total regional curator votes (1 vote = 1 pt)"
+           class="px-2.5 py-1 rounded transition-colors {% if active_sort == "total" %}bg-emerald-500 text-white font-bold dark:bg-emerald-500/20 dark:text-emerald-400 dark:border dark:border-emerald-500/40{% else %}bg-slate-200/70 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border border-slate-300/80 dark:border-slate-700{% endif %}">
+          Most Rated
+        </a>
+        <a href="?{% if active_tag_slug %}tag={{ active_tag_slug }}&{% elif active_pillar_slug %}pillar={{ active_pillar_slug }}&{% elif active_subject_slug %}subject={{ active_subject_slug }}&{% endif %}sort=conviction{% if active_view == "registry" %}&view=registry{% endif %}{% if active_lifecycle %}&lifecycle={{ active_lifecycle }}{% endif %}"
+           title="Conviction Discovery: total_regional_votes + num_one_placements (where #1 placements double-weight an artist's checkmark score)"
+           class="px-2.5 py-1 rounded transition-colors {% if active_sort == "conviction" %}bg-emerald-500 text-white font-bold dark:bg-emerald-500/20 dark:text-emerald-400 dark:border dark:border-emerald-500/40{% else %}bg-slate-200/70 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border border-slate-300/80 dark:border-slate-700{% endif %}">
+          ⚡ Conviction
+        </a>
+        <a href="?{% if active_tag_slug %}tag={{ active_tag_slug }}&{% elif active_pillar_slug %}pillar={{ active_pillar_slug }}&{% elif active_subject_slug %}subject={{ active_subject_slug }}&{% endif %}sort=dominance{% if active_view == "registry" %}&view=registry{% endif %}{% if active_lifecycle %}&lifecycle={{ active_lifecycle }}{% endif %}"
+           title="#1 Share %: num_one_placements / total_regional_votes (ordering creators with >= 2 votes ahead of single-vote ties)"
+           class="px-2.5 py-1 rounded transition-colors {% if active_sort == "dominance" %}bg-emerald-500 text-white font-bold dark:bg-emerald-500/20 dark:text-emerald-400 dark:border dark:border-emerald-500/40{% else %}bg-slate-200/70 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border border-slate-300/80 dark:border-slate-700{% endif %}">
+          #1 Share %
+        </a>
+        <a href="?{% if active_tag_slug %}tag={{ active_tag_slug }}&{% elif active_pillar_slug %}pillar={{ active_pillar_slug }}&{% elif active_subject_slug %}subject={{ active_subject_slug }}&{% endif %}sort=velocity{% if active_view == "registry" %}&view=registry{% endif %}{% if active_lifecycle %}&lifecycle={{ active_lifecycle }}{% endif %}"
+           title="Velocity: Total global curator votes across all regional footprints (formula: vote_count)"
+           class="px-2.5 py-1 rounded transition-colors {% if active_sort == "velocity" %}bg-emerald-500 text-white font-bold dark:bg-emerald-500/20 dark:text-emerald-400 dark:border dark:border-emerald-500/40{% else %}bg-slate-200/70 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border border-slate-300/80 dark:border-slate-700{% endif %}">
+          🔥 Velocity
+        </a>
 
-      {% if active_view == "registry" and is_authenticated %}
-        <button id="copyRosterBtn"
-                type="button"
-                class="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 transition-colors ml-2 cursor-pointer font-bold"
-                data-handle="{{ request.user.username }}"
-                title="Copy shareable link to your public curator roster">
-          <span>🔗 Copy Public Roster Link</span>
-        </button>
-      {% endif %}
+        {% if active_view == "registry" and is_authenticated %}
+          <button id="copyRosterBtn"
+                  type="button"
+                  class="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 transition-colors ml-2 cursor-pointer font-bold"
+                  data-handle="{{ request.user.username }}"
+                  title="Copy shareable link to your public curator roster">
+            <span>🔗 Copy Public Roster Link</span>
+          </button>
+        {% endif %}
+      </div>
+
+      <!-- Lifecycle Filter Track -->
+      <div class="flex flex-wrap items-center gap-1.5 text-xs font-mono">
+        <span class="text-slate-400 dark:text-slate-500 mr-1">Status:</span>
+        <a href="?{% if active_tag_slug %}tag={{ active_tag_slug }}&{% elif active_pillar_slug %}pillar={{ active_pillar_slug }}&{% elif active_subject_slug %}subject={{ active_subject_slug }}&{% endif %}{% if active_sort != "total" %}sort={{ active_sort }}&{% endif %}{% if active_view == "registry" %}view=registry&{% endif %}"
+           title="All Creators"
+           class="px-2.5 py-1 rounded transition-colors {% if not active_lifecycle %}bg-emerald-500 text-white font-bold dark:bg-emerald-500/20 dark:text-emerald-400 dark:border dark:border-emerald-500/40{% else %}bg-slate-200/70 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border border-slate-300/80 dark:border-slate-700{% endif %}">
+          All
+        </a>
+        <a href="?{% if active_tag_slug %}tag={{ active_tag_slug }}&{% elif active_pillar_slug %}pillar={{ active_pillar_slug }}&{% elif active_subject_slug %}subject={{ active_subject_slug }}&{% endif %}{% if active_sort != "total" %}sort={{ active_sort }}&{% endif %}{% if active_view == "registry" %}view=registry&{% endif %}lifecycle=active"
+           title="Active Creators & Ensembles"
+           class="px-2.5 py-1 rounded transition-colors {% if active_lifecycle == "active" %}bg-emerald-500 text-white font-bold dark:bg-emerald-500/20 dark:text-emerald-400 dark:border dark:border-emerald-500/40{% else %}bg-slate-200/70 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border border-slate-300/80 dark:border-slate-700{% endif %}">
+          Active
+        </a>
+        <a href="?{% if active_tag_slug %}tag={{ active_tag_slug }}&{% elif active_pillar_slug %}pillar={{ active_pillar_slug }}&{% elif active_subject_slug %}subject={{ active_subject_slug }}&{% endif %}{% if active_sort != "total" %}sort={{ active_sort }}&{% endif %}{% if active_view == "registry" %}view=registry&{% endif %}lifecycle=archival"
+           title="Archival Groups & In Memoriam Creators"
+           class="px-2.5 py-1 rounded transition-colors {% if active_lifecycle == "archival" %}bg-amber-500 text-white font-bold dark:bg-amber-500/20 dark:text-amber-400 dark:border dark:border-amber-500/40{% else %}bg-slate-200/70 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border border-slate-300/80 dark:border-slate-700{% endif %}">
+          Archival / In Memoriam
+        </a>
+      </div>
     </div>
   </div>
 
@@ -125,6 +148,11 @@
           {% endif %}
           <td class="px-3 py-3">
             <strong class="cursor-pointer hover:text-emerald-600 dark:hover:text-emerald-400 text-slate-900 dark:text-slate-100 drawer-trigger transition-colors" data-drawer-target="drawer-{{ c.id }}">{{ c.name }}</strong>
+            {% if c.lifecycle_status == "IN_MEMORIAM" %}
+              <span class="inline-block px-1.5 py-0.2 rounded-full text-[10px] font-semibold bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 border border-slate-300 dark:border-slate-700 ml-1.5" title="In Memoriam">🕯️ In Memoriam</span>
+            {% elif c.lifecycle_status == "DEFUNCT_ARCHIVAL" %}
+              <span class="inline-block px-1.5 py-0.2 rounded-full text-[10px] font-semibold bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300 border border-amber-300 dark:border-amber-500/40 ml-1.5" title="Archival Group / Ensemble">🏛️ Archival Group</span>
+            {% endif %}
             {% if c.is_verified or c.claimed_by_did %}
               <span class="inline-block px-1.5 py-0.2 rounded-full text-[10px] font-semibold bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-400 border border-emerald-300 dark:border-emerald-500/40 ml-1.5 uppercase" title="Claimed by {{ c.claimed_by_did }}">verified</span>
             {% endif %}
@@ -195,7 +223,11 @@
                   </div>
                 </div>
                 <div class="claim-badge-container">
-                  {% if c.is_verified or c.claimed_by_did %}
+                  {% if c.lifecycle_status == "IN_MEMORIAM" or c.lifecycle_status == "DEFUNCT_ARCHIVAL" %}
+                    <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 text-xs" title="Third-party cryptographic claims locked for archival / deceased entities">
+                      🔒 Claims Locked ({% if c.lifecycle_status == "IN_MEMORIAM" %}In Memoriam{% else %}Archival Ensemble{% endif %})
+                    </span>
+                  {% elif c.is_verified or c.claimed_by_did %}
                     <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-emerald-100 dark:bg-emerald-500/10 border border-emerald-300 dark:border-emerald-500/30 text-emerald-800 dark:text-emerald-400 text-xs">
                       <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                       Attested DID: <span class="text-slate-900 dark:text-slate-200 font-semibold">{{ c.claimed_by_did|truncatechars:24 }}</span>
@@ -215,6 +247,48 @@
                   {% endif %}
                 </div>
               </div>
+
+              {% if c.successor_to or c.successors or c.members or c.ensembles %}
+              <!-- Lineage & Affiliations Block -->
+              <div class="p-2.5 rounded bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 text-xs">
+                <span class="text-[10px] uppercase text-slate-500 dark:text-slate-400 font-semibold tracking-wider block mb-1.5">🔗 Lineage & Affiliations</span>
+                <div class="flex flex-wrap items-center gap-2">
+                  {% if c.successor_to %}
+                    <span class="text-slate-500 dark:text-slate-400 font-semibold">Successor / Lineage:</span>
+                    <a href="?q={{ c.successor_to.name|urlencode }}" class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:border-emerald-500 text-slate-800 dark:text-slate-200">
+                      <span>{{ c.successor_to.name }}</span>
+                      {% if c.successor_to.lifecycle_status == "IN_MEMORIAM" %}<span class="text-[10px]">🕯️</span>{% endif %}
+                    </a>
+                  {% endif %}
+                  {% if c.successors %}
+                    <span class="text-slate-500 dark:text-slate-400 font-semibold">Ongoing Shows / Successors:</span>
+                    {% for succ in c.successors %}
+                      <a href="?q={{ succ.name|urlencode }}" class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:border-emerald-500 text-slate-800 dark:text-slate-200">
+                        <span>{{ succ.name }}</span>
+                      </a>
+                    {% endfor %}
+                  {% endif %}
+                  {% if c.members %}
+                    <span class="text-slate-500 dark:text-slate-400 font-semibold">Members:</span>
+                    {% for m in c.members %}
+                      <a href="?q={{ m.name|urlencode }}" class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:border-emerald-500 text-slate-800 dark:text-slate-200">
+                        <span>{{ m.name }}</span>
+                        {% if m.lifecycle_status == "IN_MEMORIAM" %}<span class="text-[10px]">🕯️</span>{% endif %}
+                      </a>
+                    {% endfor %}
+                  {% endif %}
+                  {% if c.ensembles %}
+                    <span class="text-slate-500 dark:text-slate-400 font-semibold">Ensembles:</span>
+                    {% for ens in c.ensembles %}
+                      <a href="?q={{ ens.name|urlencode }}" class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:border-emerald-500 text-slate-800 dark:text-slate-200">
+                        <span>{{ ens.name }}</span>
+                        {% if ens.lifecycle_status == "DEFUNCT_ARCHIVAL" %}<span class="text-[10px]">🏛️</span>{% endif %}
+                      </a>
+                    {% endfor %}
+                  {% endif %}
+                </div>
+              </div>
+              {% endif %}
 
               <!-- Link Hub -->
               <div>
@@ -327,16 +401,16 @@
   {% if page_obj.paginator.num_pages > 1 %}
   <div class="flex justify-center items-center gap-3 py-4 font-mono text-xs border-t border-slate-200 dark:border-slate-800 mt-4">
     {% if page_obj.has_previous %}
-      <a href="?page=1{% if active_tag_slug %}&tag={{ active_tag_slug }}{% elif active_pillar_slug %}&pillar={{ active_pillar_slug }}{% elif active_subject_slug %}&subject={{ active_subject_slug }}{% endif %}{% if active_sort != "total" %}&sort={{ active_sort }}{% endif %}{% if active_view == "registry" %}&view=registry{% endif %}" class="text-slate-500 dark:text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors">[ FIRST ]</a>
-      <a href="?page={{ page_obj.previous_page_number }}{% if active_tag_slug %}&tag={{ active_tag_slug }}{% elif active_pillar_slug %}&pillar={{ active_pillar_slug }}{% elif active_subject_slug %}&subject={{ active_subject_slug }}{% endif %}{% if active_sort != "total" %}&sort={{ active_sort }}{% endif %}{% if active_view == "registry" %}&view=registry{% endif %}" class="text-slate-500 dark:text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors">[ PREV ]</a>
+      <a href="?page=1{% if active_tag_slug %}&tag={{ active_tag_slug }}{% elif active_pillar_slug %}&pillar={{ active_pillar_slug }}{% elif active_subject_slug %}&subject={{ active_subject_slug }}{% endif %}{% if active_sort != "total" %}&sort={{ active_sort }}{% endif %}{% if active_view == "registry" %}&view=registry{% endif %}{% if active_lifecycle %}&lifecycle={{ active_lifecycle }}{% endif %}" class="text-slate-500 dark:text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors">[ FIRST ]</a>
+      <a href="?page={{ page_obj.previous_page_number }}{% if active_tag_slug %}&tag={{ active_tag_slug }}{% elif active_pillar_slug %}&pillar={{ active_pillar_slug }}{% elif active_subject_slug %}&subject={{ active_subject_slug }}{% endif %}{% if active_sort != "total" %}&sort={{ active_sort }}{% endif %}{% if active_view == "registry" %}&view=registry{% endif %}{% if active_lifecycle %}&lifecycle={{ active_lifecycle }}{% endif %}" class="text-slate-500 dark:text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors">[ PREV ]</a>
     {% else %}
       <span class="text-slate-300 dark:text-slate-700">[ FIRST ]</span>
       <span class="text-slate-300 dark:text-slate-700">[ PREV ]</span>
     {% endif %}
     <span class="text-slate-600 dark:text-slate-400">PAGE {{ page_obj.number }} OF {{ page_obj.paginator.num_pages }}</span>
     {% if page_obj.has_next %}
-      <a href="?page={{ page_obj.next_page_number }}{% if active_tag_slug %}&tag={{ active_tag_slug }}{% elif active_pillar_slug %}&pillar={{ active_pillar_slug }}{% elif active_subject_slug %}&subject={{ active_subject_slug }}{% endif %}{% if active_sort != "total" %}&sort={{ active_sort }}{% endif %}{% if active_view == "registry" %}&view=registry{% endif %}" class="text-slate-500 dark:text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors">[ NEXT ]</a>
-      <a href="?page={{ page_obj.paginator.num_pages }}{% if active_tag_slug %}&tag={{ active_tag_slug }}{% elif active_pillar_slug %}&pillar={{ active_pillar_slug }}{% elif active_subject_slug %}&subject={{ active_subject_slug }}{% endif %}{% if active_sort != "total" %}&sort={{ active_sort }}{% endif %}{% if active_view == "registry" %}&view=registry{% endif %}" class="text-slate-500 dark:text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors">[ LAST ]</a>
+      <a href="?page={{ page_obj.next_page_number }}{% if active_tag_slug %}&tag={{ active_tag_slug }}{% elif active_pillar_slug %}&pillar={{ active_pillar_slug }}{% elif active_subject_slug %}&subject={{ active_subject_slug }}{% endif %}{% if active_sort != "total" %}&sort={{ active_sort }}{% endif %}{% if active_view == "registry" %}&view=registry{% endif %}{% if active_lifecycle %}&lifecycle={{ active_lifecycle }}{% endif %}" class="text-slate-500 dark:text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors">[ NEXT ]</a>
+      <a href="?page={{ page_obj.paginator.num_pages }}{% if active_tag_slug %}&tag={{ active_tag_slug }}{% elif active_pillar_slug %}&pillar={{ active_pillar_slug }}{% elif active_subject_slug %}&subject={{ active_subject_slug }}{% endif %}{% if active_sort != "total" %}&sort={{ active_sort }}{% endif %}{% if active_view == "registry" %}&view=registry{% endif %}{% if active_lifecycle %}&lifecycle={{ active_lifecycle }}{% endif %}" class="text-slate-500 dark:text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors">[ LAST ]</a>
     {% else %}
       <span class="text-slate-300 dark:text-slate-700">[ NEXT ]</span>
       <span class="text-slate-300 dark:text-slate-700">[ LAST ]</span>

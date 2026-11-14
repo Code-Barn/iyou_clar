@@ -77,7 +77,12 @@ def _geo_filter_kwargs_from_locality(locality):
 
 
 def _build_annotated_queryset(
-    locality, subject_slug=None, sort="total", tag_slug=None, pillar_slug=None
+    locality,
+    subject_slug=None,
+    sort="total",
+    tag_slug=None,
+    pillar_slug=None,
+    lifecycle=None,
 ):
     raw_geo = _geo_filter_kwargs_from_locality(locality)
     geo_kwargs = {f"votes__{k}": v for k, v in raw_geo.items()}
@@ -106,6 +111,11 @@ def _build_annotated_queryset(
         qs = qs.filter(tags__slug=pillar_slug, tags__tier="PILLAR")
     elif subject_slug:
         qs = qs.filter(Q(categories__slug=subject_slug) | Q(tags__slug=subject_slug))
+
+    if lifecycle == "active":
+        qs = qs.filter(lifecycle_status="ACTIVE")
+    elif lifecycle == "archival":
+        qs = qs.filter(lifecycle_status__in=["IN_MEMORIAM", "DEFUNCT_ARCHIVAL"])
 
     if sort == "conviction":
         qs = qs.order_by("-conviction_score", "-total_regional_votes", "name")
@@ -137,6 +147,7 @@ class LeaderboardView(TemplateView):
         pillar_slug = self.request.GET.get("pillar")
         sort = self.request.GET.get("sort", "total")
         view_mode = self.request.GET.get("view", "global")
+        lifecycle = self.request.GET.get("lifecycle", "")
 
         queryset = _build_annotated_queryset(
             locality,
@@ -144,6 +155,11 @@ class LeaderboardView(TemplateView):
             sort=sort,
             tag_slug=tag_slug,
             pillar_slug=pillar_slug,
+            lifecycle=lifecycle,
+        )
+
+        queryset = queryset.select_related("successor_to").prefetch_related(
+            "successors", "members", "ensembles"
         )
 
         if view_mode == "registry" and self.request.user.is_authenticated:
@@ -232,6 +248,47 @@ class LeaderboardView(TemplateView):
             creators_context.append({
                 "id": c.pk,
                 "name": c.name,
+                "entity_kind": c.entity_kind,
+                "entity_kind_display": c.get_entity_kind_display(),
+                "lifecycle_status": c.lifecycle_status,
+                "lifecycle_status_display": c.get_lifecycle_status_display(),
+                "successor_to": (
+                    {
+                        "id": str(c.successor_to.pk),
+                        "name": c.successor_to.name,
+                        "entity_kind": c.successor_to.entity_kind,
+                        "lifecycle_status": c.successor_to.lifecycle_status,
+                    }
+                    if c.successor_to
+                    else None
+                ),
+                "successors": [
+                    {
+                        "id": str(s.pk),
+                        "name": s.name,
+                        "entity_kind": s.entity_kind,
+                        "lifecycle_status": s.lifecycle_status,
+                    }
+                    for s in c.successors.all()
+                ],
+                "members": [
+                    {
+                        "id": str(m.pk),
+                        "name": m.name,
+                        "entity_kind": m.entity_kind,
+                        "lifecycle_status": m.lifecycle_status,
+                    }
+                    for m in c.members.all()
+                ],
+                "ensembles": [
+                    {
+                        "id": str(e.pk),
+                        "name": e.name,
+                        "entity_kind": e.entity_kind,
+                        "lifecycle_status": e.lifecycle_status,
+                    }
+                    for e in c.ensembles.all()
+                ],
                 "bio": c.bio,
                 "avatar_url": c.avatar_url,
                 "avatar_blossom_hash": c.avatar_blossom_hash,
@@ -282,6 +339,7 @@ class LeaderboardView(TemplateView):
         ctx["active_sort"] = sort
         ctx["active_view"] = view_mode
         ctx["active_footprint"] = active_footprint
+        ctx["active_lifecycle"] = lifecycle
         return ctx
 
 
@@ -554,6 +612,15 @@ class IngestCreatorView(FormView):
 class ClaimView(LoginRequiredMixin, View):
     def post(self, request, creator_id):
         creator = get_object_or_404(Creator, pk=creator_id)
+        if creator.lifecycle_status in ("IN_MEMORIAM", "DEFUNCT_ARCHIVAL"):
+            status_desc = creator.get_lifecycle_status_display().lower()
+            return JsonResponse(
+                {
+                    "valid": False,
+                    "error": f"Ownership claims are locked for {status_desc} profiles.",
+                },
+                status=403,
+            )
         if creator.claimed_by_did is not None:
             return JsonResponse(
                 {
@@ -578,6 +645,15 @@ class ClaimView(LoginRequiredMixin, View):
 class NostrClaimVerifyView(LoginRequiredMixin, View):
     def post(self, request, creator_id):
         creator = get_object_or_404(Creator, pk=creator_id)
+        if creator.lifecycle_status in ("IN_MEMORIAM", "DEFUNCT_ARCHIVAL"):
+            status_desc = creator.get_lifecycle_status_display().lower()
+            return JsonResponse(
+                {
+                    "valid": False,
+                    "error": f"Ownership claims are locked for {status_desc} profiles.",
+                },
+                status=403,
+            )
         if creator.claimed_by_did is not None:
             return JsonResponse(
                 {"valid": False, "error": "This listing is already claimed."},
@@ -639,6 +715,16 @@ class NostrClaimVerifyView(LoginRequiredMixin, View):
 class VerifyView(LoginRequiredMixin, View):
     def post(self, request, creator_id):
         creator = get_object_or_404(Creator, pk=creator_id)
+
+        if creator.lifecycle_status in ("IN_MEMORIAM", "DEFUNCT_ARCHIVAL"):
+            status_desc = creator.get_lifecycle_status_display().lower()
+            return JsonResponse(
+                {
+                    "valid": False,
+                    "error": f"Ownership claims are locked for {status_desc} profiles.",
+                },
+                status=403,
+            )
 
         if creator.claimed_by_did is not None:
             return JsonResponse(
@@ -924,12 +1010,58 @@ class CreatorManifestView(View):
             round(one_votes / total_curators, 4) if total_curators > 0 else 0.0
         )
 
+        lineage_data = {
+            "successor_to": (
+                {
+                    "id": str(creator.successor_to.id),
+                    "name": creator.successor_to.name,
+                    "entity_kind": creator.successor_to.entity_kind,
+                    "lifecycle_status": creator.successor_to.lifecycle_status,
+                }
+                if creator.successor_to
+                else None
+            ),
+            "successors": [
+                {
+                    "id": str(s.id),
+                    "name": s.name,
+                    "entity_kind": s.entity_kind,
+                    "lifecycle_status": s.lifecycle_status,
+                }
+                for s in creator.successors.all()
+            ],
+            "members": [
+                {
+                    "id": str(m.id),
+                    "name": m.name,
+                    "entity_kind": m.entity_kind,
+                    "lifecycle_status": m.lifecycle_status,
+                }
+                for m in creator.members.all()
+            ],
+            "ensembles": [
+                {
+                    "id": str(e.id),
+                    "name": e.name,
+                    "entity_kind": e.entity_kind,
+                    "lifecycle_status": e.lifecycle_status,
+                }
+                for e in creator.ensembles.all()
+            ],
+        }
+
         manifest = {
             "version": "1.0.0",
+            "entity_kind": creator.entity_kind,
+            "lifecycle_status": creator.lifecycle_status,
+            "lineage": lineage_data,
             "creator": {
                 "id": str(creator.id),
                 "handle": derived_handle,
                 "canonical_name": creator.name,
+                "entity_kind": creator.entity_kind,
+                "lifecycle_status": creator.lifecycle_status,
+                "lineage": lineage_data,
                 "did": creator.claimed_by_did,
                 "nostr_pubkey": nostr_pubkey,
                 "is_verified": creator.is_verified,

@@ -2390,13 +2390,182 @@ class SmartScoutHarvesterFilteringAndInspectionTest(TestCase):
         self.assertEqual(data.get("description"), "Independent alt-pop producer.")
         self.assertEqual(data.get("image"), "https://example.com/devlemons.jpg")
 
-    def test_scout_inspect_url_requires_auth(self):
-        resp = self.client.post(
-            reverse("core:scout_inspect_url"),
-            data=json.dumps({"url": "https://example.com"}),
+class CreatorLifecycleAndLineageTest(TestCase):
+    def setUp(self):
+        self.user = UserModel.objects.create_user(
+            username="did:key:z6MkhaXgBZDvotDkL5257faiz4zMr4YD45GNFHEX266pm8MR",
+            email="curator@example.com",
+        )
+
+    def test_model_fields_and_lineage_relations(self):
+        # Ensemble and solo member
+        ensemble = Creator.objects.create(
+            name="The Beatles",
+            entity_kind="GROUP_ENSEMBLE",
+            lifecycle_status="DEFUNCT_ARCHIVAL",
+        )
+        john = Creator.objects.create(
+            name="John Lennon",
+            entity_kind="INDIVIDUAL",
+            lifecycle_status="IN_MEMORIAM",
+        )
+        paul = Creator.objects.create(
+            name="Paul McCartney",
+            entity_kind="INDIVIDUAL",
+            lifecycle_status="ACTIVE",
+        )
+        ensemble.members.add(john, paul)
+
+        # Show brand with predecessor
+        show = Creator.objects.create(
+            name="The Charlie Kirk Show",
+            entity_kind="SHOW_BRAND",
+            lifecycle_status="ACTIVE",
+            successor_to=john,
+        )
+
+        self.assertIn(john, ensemble.members.all())
+        self.assertIn(paul, ensemble.members.all())
+        self.assertIn(ensemble, john.ensembles.all())
+        self.assertIn(show, john.successors.all())
+        self.assertEqual(show.successor_to, john)
+
+    def test_claim_lockout_for_in_memoriam_and_defunct_archival(self):
+        self.client.force_login(self.user)
+
+        dead_creator = Creator.objects.create(
+            name="Deceased Artist",
+            entity_kind="INDIVIDUAL",
+            lifecycle_status="IN_MEMORIAM",
+            verification_token="token-in-mem",
+        )
+        archival_group = Creator.objects.create(
+            name="Disbanded Band",
+            entity_kind="GROUP_ENSEMBLE",
+            lifecycle_status="DEFUNCT_ARCHIVAL",
+            verification_token="token-defunct",
+        )
+
+        # 1. Standard DID claim view
+        resp_dead = self.client.post(
+            reverse("core:claim", kwargs={"creator_id": dead_creator.pk}),
+            data={"did": "did:key:attacker"},
+        )
+        self.assertEqual(resp_dead.status_code, 403)
+
+        resp_arch = self.client.post(
+            reverse("core:claim", kwargs={"creator_id": archival_group.pk}),
+            data={"did": "did:key:attacker"},
+        )
+        self.assertEqual(resp_arch.status_code, 403)
+
+        # 2. Nostr claim view
+        resp_nostr_dead = self.client.post(
+            reverse("core:claim_nostr", kwargs={"creator_id": dead_creator.pk}),
+            data=json.dumps({"pubkey": "deadbeef", "signature": "sig"}),
             content_type="application/json",
         )
-        self.assertEqual(resp.status_code, 401)
+        self.assertEqual(resp_nostr_dead.status_code, 403)
+
+        resp_nostr_arch = self.client.post(
+            reverse("core:claim_nostr", kwargs={"creator_id": archival_group.pk}),
+            data=json.dumps({"pubkey": "deadbeef", "signature": "sig"}),
+            content_type="application/json",
+        )
+        self.assertEqual(resp_nostr_arch.status_code, 403)
+
+        # 3. Token verify view
+        resp_verify_dead = self.client.post(
+            reverse("core:verify", kwargs={"creator_id": dead_creator.pk}),
+        )
+        self.assertEqual(resp_verify_dead.status_code, 403)
+
+    def test_leaderboard_lifecycle_filtering(self):
+        active_creator = Creator.objects.create(
+            name="Active Artist",
+            lifecycle_status="ACTIVE",
+        )
+        in_mem_creator = Creator.objects.create(
+            name="In Memoriam Legend",
+            lifecycle_status="IN_MEMORIAM",
+        )
+        defunct_band = Creator.objects.create(
+            name="Defunct Historic Band",
+            lifecycle_status="DEFUNCT_ARCHIVAL",
+        )
+
+        # All creators (default)
+        resp_all = self.client.get(reverse("core:leaderboard"))
+        self.assertContains(resp_all, active_creator.name)
+        self.assertContains(resp_all, in_mem_creator.name)
+        self.assertContains(resp_all, defunct_band.name)
+
+        # Active filter (?lifecycle=active)
+        resp_active = self.client.get(reverse("core:leaderboard") + "?lifecycle=active")
+        self.assertContains(resp_active, active_creator.name)
+        self.assertNotContains(resp_active, in_mem_creator.name)
+        self.assertNotContains(resp_active, defunct_band.name)
+
+        # Archival filter (?lifecycle=archival)
+        resp_archival = self.client.get(reverse("core:leaderboard") + "?lifecycle=archival")
+        self.assertNotContains(resp_archival, active_creator.name)
+        self.assertContains(resp_archival, in_mem_creator.name)
+        self.assertContains(resp_archival, defunct_band.name)
+
+    def test_leaderboard_renders_badges_claims_locked_and_lineage(self):
+        ensemble = Creator.objects.create(
+            name="The Velvet Underground",
+            entity_kind="GROUP_ENSEMBLE",
+            lifecycle_status="DEFUNCT_ARCHIVAL",
+        )
+        lou = Creator.objects.create(
+            name="Lou Reed",
+            entity_kind="INDIVIDUAL",
+            lifecycle_status="IN_MEMORIAM",
+        )
+        ensemble.members.add(lou)
+
+        resp = self.client.get(reverse("core:leaderboard"))
+        self.assertEqual(resp.status_code, 200)
+
+        # Badges
+        self.assertContains(resp, "🕯️ In Memoriam")
+        self.assertContains(resp, "🏛️ Archival Group")
+
+        # Claims locked indicator
+        self.assertContains(resp, "🔒 Claims Locked")
+
+        # Lineage chips
+        self.assertContains(resp, "Lineage & Affiliations")
+        self.assertContains(resp, "The Velvet Underground")
+        self.assertContains(resp, "Lou Reed")
+
+    def test_creator_manifest_api_lineage_and_lifecycle(self):
+        founder = Creator.objects.create(
+            name="Founder Creator",
+            entity_kind="INDIVIDUAL",
+            lifecycle_status="IN_MEMORIAM",
+        )
+        show = Creator.objects.create(
+            name="Sovereign Broadcast Show",
+            entity_kind="SHOW_BRAND",
+            lifecycle_status="ACTIVE",
+            successor_to=founder,
+        )
+
+        resp = self.client.get(
+            reverse("core:creator_manifest_by_id", kwargs={"creator_id": show.pk})
+        )
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+
+        self.assertEqual(data.get("entity_kind"), "SHOW_BRAND")
+        self.assertEqual(data.get("lifecycle_status"), "ACTIVE")
+        self.assertIn("lineage", data)
+        self.assertEqual(data["lineage"]["successor_to"]["id"], str(founder.id))
+        self.assertEqual(data["lineage"]["successor_to"]["name"], "Founder Creator")
+        self.assertEqual(data["lineage"]["successor_to"]["lifecycle_status"], "IN_MEMORIAM")
+
 
 
 

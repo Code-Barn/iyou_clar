@@ -40,8 +40,38 @@ class SubjectTag(models.Model):
 
 
 class Creator(models.Model):
+    ENTITY_KIND_CHOICES = [
+        ("INDIVIDUAL", "Individual / Soloist"),
+        ("SHOW_BRAND", "Show / Media Brand"),
+        ("GROUP_ENSEMBLE", "Group / Ensemble"),
+    ]
+    LIFECYCLE_STATUS_CHOICES = [
+        ("ACTIVE", "Active"),
+        ("IN_MEMORIAM", "In Memoriam"),
+        ("DEFUNCT_ARCHIVAL", "Defunct / Archival"),
+    ]
+
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     name = models.CharField(max_length=255)
+    entity_kind = models.CharField(
+        max_length=30, choices=ENTITY_KIND_CHOICES, default="INDIVIDUAL"
+    )
+    lifecycle_status = models.CharField(
+        max_length=30, choices=LIFECYCLE_STATUS_CHOICES, default="ACTIVE"
+    )
+    successor_to = models.ForeignKey(
+        "self",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="successors",
+    )
+    members = models.ManyToManyField(
+        "self",
+        symmetrical=False,
+        blank=True,
+        related_name="ensembles",
+    )
     bio = models.TextField(blank=True, default="")
     is_verified = models.BooleanField(default=False)
     verification_token = models.CharField(
