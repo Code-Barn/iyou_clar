@@ -45,6 +45,9 @@ IDP_HOME_WS_URL = env.str("IDP_HOME_WS_URL", default="wss://home.iyou.me:9001/")
 
 # Cross-Satellite Satellite Jump URLs
 SHOW_BASE_URL = env.str("SHOW_BASE_URL", default="https://show.iyou.me")
+HEAR_BASE_URL = env.str(
+    "HEAR_BASE_URL", default="http://127.0.0.1:8031" if DEBUG else "https://hear.iyou.me"
+)
 MUSE_BASE_URL = env.str("MUSE_BASE_URL", default="https://muse.iyou.me")
 LIFE_BASE_URL = env.str("LIFE_BASE_URL", default="https://life.iyou.me")
 

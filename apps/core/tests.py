@@ -2645,6 +2645,35 @@ class CreatorLifecycleAndLineageTest(TestCase):
         )
         art_creator.tags.add(art_tag)
 
+        sp_platform, _ = SocialPlatform.objects.get_or_create(
+            slug="spotify",
+            defaults={"label": "Spotify", "icon_slug": "spotify", "order_rank": 20},
+        )
+        audio_creator = Creator.objects.create(
+            name="Sonic Musician",
+            entity_kind="INDIVIDUAL",
+            lifecycle_status="ACTIVE",
+        )
+        SocialLink.objects.create(
+            creator=audio_creator,
+            platform=sp_platform,
+            url="https://open.spotify.com/artist/sonic123",
+            handle_display="@sonicmusician",
+            is_primary=True,
+        )
+
+        podcast_tag = SubjectTag.objects.create(
+            label="Podcasts",
+            slug="podcasts",
+            tier="PILLAR",
+        )
+        podcast_creator = Creator.objects.create(
+            name="Deep Dive Podcast",
+            entity_kind="SHOW_BRAND",
+            lifecycle_status="ACTIVE",
+        )
+        podcast_creator.tags.add(podcast_tag)
+
         _ = Creator.objects.create(
             name="Historic Legend",
             entity_kind="INDIVIDUAL",
@@ -2657,6 +2686,12 @@ class CreatorLifecycleAndLineageTest(TestCase):
 
         self.assertIn("[ 📺 Open Channel on iyou_show ↗ ]", content)
         self.assertIn("https://show.iyou.me/@videocaster", content)
+
+        self.assertIn("[ 🎧 Listen on iyou_hear ↗ ]", content)
+        from django.conf import settings
+        hear_base = getattr(settings, "HEAR_BASE_URL", "https://hear.iyou.me").rstrip("/")
+        self.assertIn(f"{hear_base}/@sonicmusician", content)
+        self.assertIn(f"{hear_base}/@deep-dive-podcast", content)
 
         self.assertIn("[ 🖼️ View Gallery on iyou_muse ↗ ]", content)
         self.assertIn("https://muse.iyou.me/@canvas-painter", content)

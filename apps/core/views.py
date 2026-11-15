@@ -260,6 +260,26 @@ class LeaderboardView(TemplateView):
             ]
             video_slugs = {"youtube", "odysee", "rumble", "blossom_mirror", "blossom"}
             has_video = any(sl["platform__slug"] in video_slugs for sl in social_links_data)
+            audio_slugs = {
+                "bandcamp",
+                "spotify",
+                "soundcloud",
+                "apple_music",
+                "rss_feed",
+                "blossom_mirror",
+                "blossom",
+            }
+            audio_keywords = ("music", "podcast")
+            has_audio = any(sl["platform__slug"] in audio_slugs for sl in social_links_data) or any(
+                any(kw in (t["slug"].lower() + " " + t["label"].lower()) for kw in audio_keywords)
+                for t in c_tags_serialized
+            ) or any(
+                any(
+                    kw in (cat["slug"].lower() + " " + cat["label"].lower())
+                    for kw in audio_keywords
+                )
+                for cat in c.categories.values("label", "slug")
+            )
             art_keywords = ("visual", "art", "photography", "dance")
             has_art = bool(c.avatar_blossom_hash) or any(
                 any(kw in (t["slug"].lower() + " " + t["label"].lower()) for kw in art_keywords)
@@ -274,6 +294,7 @@ class LeaderboardView(TemplateView):
                 "name": c.name,
                 "slug_or_handle": c.slug_or_handle,
                 "has_video_links": has_video,
+                "has_audio_links": has_audio,
                 "has_art_media": has_art,
                 "member_ids_list": [str(m.pk) for m in c.members.all()],
                 "entity_kind": c.entity_kind,
@@ -1082,10 +1103,23 @@ class CuratorPublicRosterView(TemplateView):
             ]
             video_slugs = {"youtube", "odysee", "rumble", "blossom_mirror", "blossom"}
             has_video = any(sl["platform__slug"] in video_slugs for sl in social_links_data)
-            art_keywords = ("visual", "art", "photography", "dance")
+            audio_slugs = {
+                "bandcamp",
+                "spotify",
+                "soundcloud",
+                "apple_music",
+                "rss_feed",
+                "blossom_mirror",
+                "blossom",
+            }
+            audio_keywords = ("music", "podcast")
             tag_slugs_and_labels = [f"{t.slug} {t.label}".lower() for t in c.tags.all()] + [
                 f"{cat.slug} {cat.label}".lower() for cat in c.categories.all()
             ]
+            has_audio = any(sl["platform__slug"] in audio_slugs for sl in social_links_data) or any(
+                any(kw in s for kw in audio_keywords) for s in tag_slugs_and_labels
+            )
+            art_keywords = ("visual", "art", "photography", "dance")
             has_art = bool(c.avatar_blossom_hash) or any(
                 any(kw in s for kw in art_keywords) for s in tag_slugs_and_labels
             )
@@ -1137,6 +1171,7 @@ class CuratorPublicRosterView(TemplateView):
                 "member_ids_list": [str(m.pk) for m in c.members.all()],
                 "slug_or_handle": c.slug_or_handle,
                 "has_video_links": has_video,
+                "has_audio_links": has_audio,
                 "has_art_media": has_art,
                 "bio": c.bio,
                 "avatar_url": c.avatar_url,

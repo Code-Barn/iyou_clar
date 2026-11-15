@@ -8,5 +8,6 @@ staticfiles/
 .DS_Store
 .env
 .env.*
+!.env.example
 .ruff_cache/
 node_modules/

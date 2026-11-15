@@ -142,6 +142,28 @@ class Creator(models.Model):
         return self.social_links.filter(platform__slug__in=video_slugs).exists()
 
     @property
+    def has_audio_links(self):
+        """Returns True if creator has audio/streaming links or belongs to music/podcasts."""
+        audio_slugs = {
+            "bandcamp",
+            "spotify",
+            "soundcloud",
+            "apple_music",
+            "rss_feed",
+            "blossom_mirror",
+            "blossom",
+        }
+        if self.social_links.filter(platform__slug__in=audio_slugs).exists():
+            return True
+        audio_keywords = ("music", "podcast")
+        from django.db.models import Q
+
+        q = Q()
+        for kw in audio_keywords:
+            q |= Q(slug__icontains=kw) | Q(label__icontains=kw)
+        return self.tags.filter(q).exists() or self.categories.filter(q).exists()
+
+    @property
     def has_art_media(self):
         """Returns True if creator has visual/art/photography/dance tags or Blossom media."""
         if self.avatar_blossom_hash:
