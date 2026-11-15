@@ -160,6 +160,7 @@ flowchart TD
 | `GET` | `/` | Anonymous | Leaderboard and Registry discovery views |
 | `GET` | `/@<handle>/` | Anonymous | Shareable public curator roster permalink by handle |
 | `GET` | `/u/<did>/` | Anonymous | Shareable public curator roster permalink by sovereign DID |
+| `GET` | `/api/v1/creators/search/` | Anonymous | Public Cross-Satellite Creator Search & Directory API (`?q=`, `?pillar=`, `?lifecycle=`, `?media=`, `?limit=`) |
 | `GET` | `/api/v1/creators/<id>/manifest.json` | Anonymous | Canonical Creator Manifest API (`OMNI-CREATOR-SPEC-V1`) |
 | `GET` | `/api/v1/creators/by-handle/@<handle>/manifest.json` | Anonymous | Canonical Creator Manifest API by handle |
 | `POST` | `/api/v1/scout/preview/` | Authenticated | Harvest and scout candidate creators (batch of 1-50) |
@@ -170,9 +171,49 @@ flowchart TD
 | `POST` | `/creator/<uuid:creator_id>/claim/` | Authenticated | Generate challenge verification token for creator listing |
 | `POST` | `/creator/<uuid:creator_id>/claim/nostr/` | Authenticated | Cryptographic Nostr Schnorr claim verification |
 | `POST` | `/creator/<uuid:creator_id>/verify/` | Authenticated | Scraper-based bio token verification |
+| `POST` | `/creator/<uuid:creator_id>/lineage/` | Authenticated / Staff | Update entity kind, lifecycle status, successor and members |
 | `POST` | `/ingest/` | Anonymous | Submit new creator suggestion (pending review) |
 | `GET` | `/export/` | Authenticated | Export registry JSON |
 | `GET` | `/export/?format=nostr_30024` | Authenticated | Export registry as Nostr Kind 30024 replaceable event |
+
+### Public Cross-Satellite Creator Search API (`GET /api/v1/creators/search/`)
+
+Enables sister satellites (`iyou_show`, `iyou_muse`, `iyou_hear`) and mesh clients to discover and autocomplete creators without guessing exact handles.
+
+**Query Parameters:**
+- `q`: Case-insensitive substring match across canonical name, handle, bio, or social link URLs.
+- `pillar`: Filter by pillar slug or label (e.g., `music`, `podcasts`, `visual-art`, `video`).
+- `lifecycle`: Filter by lifecycle status (`ACTIVE`, `IN_MEMORIAM`, `DEFUNCT_ARCHIVAL`).
+- `media`: Optional filter (`video`, `audio`, `visual`) matching creators with relevant platform links or pillar tags.
+- `limit`: Capped between 1 and 50 (default 20).
+
+**CORS Support:** `Access-Control-Allow-Origin: *` for all `GET` and `OPTIONS` requests.
+
+**Example Response (`OMNI-CREATOR-SPEC-V1`):**
+```json
+{
+  "spec": "OMNI-CREATOR-SPEC-V1",
+  "count": 1,
+  "results": [
+    {
+      "id": "550e8400-e29b-41d4-a716-446655440000",
+      "handle": "dev-lemons",
+      "canonical_name": "Dev Lemons",
+      "pillar": "MUSIC",
+      "entity_kind": "INDIVIDUAL",
+      "lifecycle_status": "ACTIVE",
+      "is_verified": false,
+      "avatar_url": "https://example.com/avatar.jpg",
+      "manifest_url": "https://clar.iyou.me/api/v1/creators/by-handle/@dev-lemons/manifest.json",
+      "platforms": ["youtube", "bandcamp", "spotify", "x_twitter"],
+      "curation": {
+        "total_attested_curators": 2,
+        "number_one_picks": 1
+      }
+    }
+  ]
+}
+```
 
 ---
 

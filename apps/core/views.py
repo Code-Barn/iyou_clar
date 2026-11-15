@@ -23,6 +23,7 @@ from django.db.models import (
 )
 from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404
+from django.urls import reverse
 from django.views import View
 from django.views.generic import FormView, TemplateView
 
@@ -1412,10 +1413,190 @@ class CreatorManifestView(View):
                 )
 
         if not creator:
-            return JsonResponse({"error": "Creator not found"}, status=404)
+            response = JsonResponse({"error": "Creator not found"}, status=404)
+            response["Access-Control-Allow-Origin"] = "*"
+            return response
 
         manifest = build_creator_manifest_payload(creator, request=request)
-        return JsonResponse(manifest)
+        response = JsonResponse(manifest)
+        response["Access-Control-Allow-Origin"] = "*"
+        return response
+
+    def options(self, request, *args, **kwargs):
+        response = HttpResponse(status=204)
+        response["Access-Control-Allow-Origin"] = "*"
+        response["Access-Control-Allow-Methods"] = "GET, OPTIONS"
+        response["Access-Control-Allow-Headers"] = "Content-Type, Authorization"
+        return response
+
+
+class CreatorSearchApiView(View):
+    """Public read-only cross-satellite creator search & directory API (OMNI-CREATOR-SPEC-V1)."""
+
+    def options(self, request, *args, **kwargs):
+        response = HttpResponse(status=204)
+        response["Access-Control-Allow-Origin"] = "*"
+        response["Access-Control-Allow-Methods"] = "GET, OPTIONS"
+        response["Access-Control-Allow-Headers"] = "Content-Type, Authorization"
+        return response
+
+    def get(self, request, *args, **kwargs):
+        qs = (
+            Creator.objects.all()
+            .select_related("successor_to")
+            .prefetch_related(
+                "social_links__platform",
+                "tags",
+                "categories",
+                "votes",
+            )
+            .annotate(
+                total_attested_curators=Count("votes", distinct=True),
+                number_one_picks=Count("votes", filter=Q(votes__priority=1), distinct=True),
+            )
+        )
+
+        # 1. q: case-insensitive substring match
+        q = request.GET.get("q", "").strip()
+        if q:
+            clean_q = q.lstrip("@").strip()
+            q_filter = (
+                Q(name__icontains=q)
+                | Q(bio__icontains=q)
+                | Q(social_links__handle_display__icontains=clean_q)
+                | Q(social_links__url__icontains=q)
+            )
+            if clean_q and clean_q != q:
+                q_filter |= Q(name__icontains=clean_q)
+            if "-" in clean_q or "_" in clean_q:
+                spaced = clean_q.replace("-", " ").replace("_", " ")
+                q_filter |= Q(name__icontains=spaced)
+            qs = qs.filter(q_filter)
+
+        # 2. pillar: filter by pillar slug/label
+        pillar = request.GET.get("pillar", "").strip()
+        if pillar:
+            pillar_clean = pillar.lower()
+            pillar_filter = (
+                Q(tags__tier="PILLAR", tags__slug__iexact=pillar_clean)
+                | Q(tags__tier="PILLAR", tags__slug__icontains=pillar_clean)
+                | Q(tags__tier="PILLAR", tags__label__icontains=pillar_clean)
+                | Q(tags__slug__iexact=pillar_clean)
+                | Q(categories__slug__iexact=pillar_clean)
+                | Q(categories__slug__icontains=pillar_clean)
+            )
+            qs = qs.filter(pillar_filter)
+
+        # 3. lifecycle: filter by lifecycle_status
+        lifecycle = request.GET.get("lifecycle", "").strip()
+        if lifecycle:
+            qs = qs.filter(lifecycle_status__iexact=lifecycle.upper())
+
+        # 4. media: optional filter (video, audio, visual)
+        media = request.GET.get("media", "").strip().lower()
+        if media == "video":
+            video_slugs = {"youtube", "odysee", "rumble", "blossom_mirror", "blossom"}
+            qs = qs.filter(
+                Q(social_links__platform__slug__in=video_slugs)
+                | Q(tags__slug__icontains="video")
+                | Q(categories__slug__icontains="video")
+            )
+        elif media == "audio":
+            audio_slugs = {
+                "bandcamp",
+                "spotify",
+                "soundcloud",
+                "apple_music",
+                "rss_feed",
+                "blossom_mirror",
+                "blossom",
+            }
+            qs = qs.filter(
+                Q(social_links__platform__slug__in=audio_slugs)
+                | Q(tags__slug__icontains="music")
+                | Q(tags__slug__icontains="podcast")
+                | Q(categories__slug__icontains="music")
+                | Q(categories__slug__icontains="podcast")
+            )
+        elif media in ("visual", "art"):
+            art_keywords = ("visual", "art", "photography", "dance")
+            art_filter = Q(avatar_blossom_hash__isnull=False) & ~Q(avatar_blossom_hash="")
+            for kw in art_keywords:
+                art_filter |= Q(tags__slug__icontains=kw) | Q(categories__slug__icontains=kw)
+            qs = qs.filter(art_filter)
+
+        # 5. limit: integer capped at 50 (default 20)
+        try:
+            limit = int(request.GET.get("limit", 20))
+        except (TypeError, ValueError):
+            limit = 20
+        if limit < 1:
+            limit = 20
+        limit = min(limit, 50)
+
+        creators = qs.distinct().order_by("-total_attested_curators", "name")[:limit]
+
+        results = []
+        for c in creators:
+            handle = c.slug_or_handle
+            try:
+                manifest_path = reverse(
+                    "core:creator_manifest_by_handle", kwargs={"handle": handle}
+                )
+                manifest_url = request.build_absolute_uri(manifest_path)
+            except Exception:
+                manifest_url = (
+                    f"https://clar.iyou.me/api/v1/creators/by-handle/@{handle}/manifest.json"
+                )
+
+            # Derive pillar
+            pillar_name = None
+            pillar_tag = next((t for t in c.tags.all() if t.tier == "PILLAR"), None)
+            if pillar_tag:
+                pillar_name = (pillar_tag.label or pillar_tag.slug).upper()
+            elif c.categories.exists():
+                cat = c.categories.first()
+                pillar_name = (cat.label or cat.slug).upper()
+            elif c.tags.exists():
+                t = c.tags.first()
+                pillar_name = (t.label or t.slug).upper()
+
+            # Platforms list
+            platforms = []
+            for link in c.social_links.all():
+                if link.platform and link.platform.slug:
+                    slug = link.platform.slug
+                    if slug not in platforms:
+                        platforms.append(slug)
+
+            results.append({
+                "id": str(c.id),
+                "handle": handle,
+                "canonical_name": c.name,
+                "pillar": pillar_name,
+                "entity_kind": c.entity_kind,
+                "lifecycle_status": c.lifecycle_status,
+                "is_verified": bool(c.is_verified),
+                "avatar_url": c.avatar_url or "",
+                "manifest_url": manifest_url,
+                "platforms": platforms,
+                "curation": {
+                    "total_attested_curators": getattr(
+                        c, "total_attested_curators", c.votes.count()
+                    ),
+                    "number_one_picks": getattr(
+                        c, "number_one_picks", c.votes.filter(priority=1).count()
+                    ),
+                },
+            })
+
+        response = JsonResponse({
+            "spec": "OMNI-CREATOR-SPEC-V1",
+            "count": len(results),
+            "results": results,
+        })
+        response["Access-Control-Allow-Origin"] = "*"
+        return response
 
 
 class ScoutPreviewView(View):

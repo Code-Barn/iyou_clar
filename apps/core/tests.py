@@ -2970,6 +2970,224 @@ class SmartScoutUpgradesTest(TestCase):
         self.assertEqual(res["platform_label"], "RateYourMusic")
 
 
+class CreatorSearchApiTest(TestCase):
+    def setUp(self):
+        self.yt, _ = SocialPlatform.objects.get_or_create(
+            slug="youtube",
+            defaults={"label": "YouTube", "icon_slug": "youtube", "order_rank": 10},
+        )
+        self.sp, _ = SocialPlatform.objects.get_or_create(
+            slug="spotify",
+            defaults={"label": "Spotify", "icon_slug": "spotify", "order_rank": 20},
+        )
+        self.bc, _ = SocialPlatform.objects.get_or_create(
+            slug="bandcamp",
+            defaults={"label": "Bandcamp", "icon_slug": "bandcamp", "order_rank": 30},
+        )
+        self.tw, _ = SocialPlatform.objects.get_or_create(
+            slug="x_twitter",
+            defaults={"label": "X / Twitter", "icon_slug": "x_twitter", "order_rank": 40},
+        )
+
+        music_tag = SubjectTag.objects.create(
+            label="Music", slug="music", tier="PILLAR"
+        )
+        visual_tag = SubjectTag.objects.create(
+            label="Visual Art", slug="visual-art", tier="PILLAR"
+        )
+        tech_tag = SubjectTag.objects.create(
+            label="Technology", slug="technology", tier="PILLAR"
+        )
+
+        # 1. Dev Lemons (Music, Active, YouTube + Spotify + Bandcamp, 2 votes)
+        self.dev = Creator.objects.create(
+            name="Dev Lemons",
+            entity_kind="INDIVIDUAL",
+            lifecycle_status="ACTIVE",
+            bio="Indie pop artist and music educator",
+        )
+        self.dev.tags.add(music_tag)
+        SocialLink.objects.create(
+            creator=self.dev,
+            platform=self.yt,
+            url="https://youtube.com/@devlemons",
+            handle_display="@devlemons",
+            is_primary=True,
+        )
+        SocialLink.objects.create(
+            creator=self.dev,
+            platform=self.sp,
+            url="https://open.spotify.com/artist/devlemons",
+            handle_display="Spotify Artist",
+        )
+        SocialLink.objects.create(
+            creator=self.dev,
+            platform=self.bc,
+            url="https://devlemons.bandcamp.com",
+            handle_display="devlemons",
+        )
+        u1 = UserModel.objects.create_user("did:key:user1")
+        u2 = UserModel.objects.create_user("did:key:user2")
+        CuratorVote.objects.create(user=u1, creator=self.dev, priority=1)
+        CuratorVote.objects.create(user=u2, creator=self.dev, priority=2)
+
+        # 2. Dizzee Rascal (Music, Active, Spotify)
+        self.dizzee = Creator.objects.create(
+            name="Dizzee Rascal",
+            entity_kind="INDIVIDUAL",
+            lifecycle_status="ACTIVE",
+            bio="Pioneer of grime music and British MC",
+        )
+        self.dizzee.tags.add(music_tag)
+        SocialLink.objects.create(
+            creator=self.dizzee,
+            platform=self.sp,
+            url="https://open.spotify.com/artist/dizzee",
+            handle_display="@dizzeerascal",
+            is_primary=True,
+        )
+
+        # 3. Historic Legend (In Memoriam, Defunct/Archival)
+        self.legend = Creator.objects.create(
+            name="Historic Legend",
+            entity_kind="INDIVIDUAL",
+            lifecycle_status="IN_MEMORIAM",
+            bio="Archival jazz composer and pioneer",
+        )
+
+        # 4. Visual Artisan (Visual Art, Blossom avatar)
+        self.artisan = Creator.objects.create(
+            name="Visual Artisan",
+            entity_kind="INDIVIDUAL",
+            lifecycle_status="ACTIVE",
+            bio="Digital canvas painter and 3D sculptor",
+            avatar_blossom_hash="a" * 64,
+        )
+        self.artisan.tags.add(visual_tag)
+
+        # 5. Tech Video Reviewer (Show, Active, YouTube)
+        self.tech = Creator.objects.create(
+            name="Tech Video Reviewer",
+            entity_kind="SHOW_BRAND",
+            lifecycle_status="ACTIVE",
+            bio="Weekly hardware teardowns and tech reviews",
+        )
+        self.tech.tags.add(tech_tag)
+        SocialLink.objects.create(
+            creator=self.tech,
+            platform=self.yt,
+            url="https://youtube.com/@techreviews",
+            handle_display="@techreviews",
+            is_primary=True,
+        )
+
+    def test_search_all_default(self):
+        resp = self.client.get(reverse("core:api_creator_search"))
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp["Access-Control-Allow-Origin"], "*")
+        data = resp.json()
+        self.assertEqual(data["spec"], "OMNI-CREATOR-SPEC-V1")
+        self.assertEqual(data["count"], 5)
+        self.assertEqual(len(data["results"]), 5)
+
+        # First result should be Dev Lemons due to highest curator vote count (2)
+        top = data["results"][0]
+        self.assertEqual(top["canonical_name"], "Dev Lemons")
+        self.assertEqual(top["handle"], "devlemons")
+        self.assertEqual(top["pillar"], "MUSIC")
+        self.assertEqual(top["entity_kind"], "INDIVIDUAL")
+        self.assertEqual(top["lifecycle_status"], "ACTIVE")
+        self.assertFalse(top["is_verified"])
+        self.assertIn("/api/v1/creators/by-handle/@devlemons/manifest.json", top["manifest_url"])
+        self.assertEqual(top["platforms"], ["youtube", "spotify", "bandcamp"])
+        self.assertEqual(top["curation"]["total_attested_curators"], 2)
+        self.assertEqual(top["curation"]["number_one_picks"], 1)
+
+    def test_search_by_query_q(self):
+        # Match by name
+        resp = self.client.get(reverse("core:api_creator_search") + "?q=lemons")
+        data = resp.json()
+        self.assertEqual(data["count"], 1)
+        self.assertEqual(data["results"][0]["canonical_name"], "Dev Lemons")
+
+        # Match by handle with @
+        resp = self.client.get(reverse("core:api_creator_search") + "?q=@techreviews")
+        data = resp.json()
+        self.assertEqual(data["count"], 1)
+        self.assertEqual(data["results"][0]["canonical_name"], "Tech Video Reviewer")
+
+        # Match by bio substring
+        resp = self.client.get(reverse("core:api_creator_search") + "?q=sculptor")
+        data = resp.json()
+        self.assertEqual(data["count"], 1)
+        self.assertEqual(data["results"][0]["canonical_name"], "Visual Artisan")
+
+    def test_search_by_pillar(self):
+        resp = self.client.get(reverse("core:api_creator_search") + "?pillar=music")
+        data = resp.json()
+        self.assertEqual(data["count"], 2)
+        names = {r["canonical_name"] for r in data["results"]}
+        self.assertEqual(names, {"Dev Lemons", "Dizzee Rascal"})
+
+        resp = self.client.get(reverse("core:api_creator_search") + "?pillar=visual-art")
+        data = resp.json()
+        self.assertEqual(data["count"], 1)
+        self.assertEqual(data["results"][0]["canonical_name"], "Visual Artisan")
+
+    def test_search_by_lifecycle(self):
+        resp = self.client.get(reverse("core:api_creator_search") + "?lifecycle=IN_MEMORIAM")
+        data = resp.json()
+        self.assertEqual(data["count"], 1)
+        self.assertEqual(data["results"][0]["canonical_name"], "Historic Legend")
+
+        resp = self.client.get(reverse("core:api_creator_search") + "?lifecycle=active")
+        data = resp.json()
+        self.assertEqual(data["count"], 4)
+
+    def test_search_by_media(self):
+        # Video: Dev Lemons & Tech Video Reviewer have YouTube links
+        resp = self.client.get(reverse("core:api_creator_search") + "?media=video")
+        data = resp.json()
+        names = {r["canonical_name"] for r in data["results"]}
+        self.assertEqual(names, {"Dev Lemons", "Tech Video Reviewer"})
+
+        # Audio: Dev Lemons & Dizzee Rascal have Spotify / Bandcamp / Music tag
+        resp = self.client.get(reverse("core:api_creator_search") + "?media=audio")
+        data = resp.json()
+        names = {r["canonical_name"] for r in data["results"]}
+        self.assertEqual(names, {"Dev Lemons", "Dizzee Rascal"})
+
+        # Visual: Visual Artisan has visual-art tag and Blossom hash
+        resp = self.client.get(reverse("core:api_creator_search") + "?media=visual")
+        data = resp.json()
+        self.assertEqual(data["count"], 1)
+        self.assertEqual(data["results"][0]["canonical_name"], "Visual Artisan")
+
+    def test_search_limit_clamping(self):
+        resp = self.client.get(reverse("core:api_creator_search") + "?limit=2")
+        data = resp.json()
+        self.assertEqual(data["count"], 2)
+        self.assertEqual(len(data["results"]), 2)
+
+        # Negative limit falls back to default 20
+        resp = self.client.get(reverse("core:api_creator_search") + "?limit=-10")
+        data = resp.json()
+        self.assertEqual(data["count"], 5)
+
+        # Excessive limit clamped to 50
+        resp = self.client.get(reverse("core:api_creator_search") + "?limit=999")
+        data = resp.json()
+        self.assertEqual(data["count"], 5)
+
+    def test_cors_options_preflight(self):
+        resp = self.client.options(reverse("core:api_creator_search"))
+        self.assertEqual(resp.status_code, 204)
+        self.assertEqual(resp["Access-Control-Allow-Origin"], "*")
+        self.assertIn("GET", resp["Access-Control-Allow-Methods"])
+        self.assertIn("OPTIONS", resp["Access-Control-Allow-Methods"])
+
+
+
 
 
 

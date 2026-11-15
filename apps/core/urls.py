@@ -44,6 +44,12 @@ urlpatterns = [
         name="curator_roster_by_did",
     ),
     path("u/<path:did>", views.CuratorPublicRosterView.as_view()),
+    # Public Cross-Satellite Creator Search & Directory API (OMNI-CREATOR-SPEC-V1)
+    path(
+        "api/v1/creators/search/",
+        views.CreatorSearchApiView.as_view(),
+        name="api_creator_search",
+    ),
     # Canonical Creator Manifest API (OMNI-CREATOR-SPEC-V1 §3.2)
     path(
         "api/v1/creators/<uuid:creator_id>/manifest.json",
