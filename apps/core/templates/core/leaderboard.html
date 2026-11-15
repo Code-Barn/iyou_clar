@@ -202,40 +202,56 @@
           </td>
           {% endif %}
           <td class="px-3 py-3">
-            <strong class="cursor-pointer hover:text-emerald-600 dark:hover:text-emerald-400 text-slate-900 dark:text-slate-100 drawer-trigger transition-colors" data-drawer-target="drawer-{{ c.id }}">{{ c.name }}</strong>
-            {% if c.lifecycle_status == "IN_MEMORIAM" %}
-              <span class="inline-block px-1.5 py-0.2 rounded-full text-[10px] font-semibold bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 border border-slate-300 dark:border-slate-700 ml-1.5" title="In Memoriam">🕯️ In Memoriam</span>
-            {% elif c.lifecycle_status == "DEFUNCT_ARCHIVAL" %}
-              <span class="inline-block px-1.5 py-0.2 rounded-full text-[10px] font-semibold bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300 border border-amber-300 dark:border-amber-500/40 ml-1.5" title="Archival Group / Ensemble">🏛️ Archival Group</span>
-            {% endif %}
-            {% if c.is_verified or c.claimed_by_did %}
-              <span class="inline-block px-1.5 py-0.2 rounded-full text-[10px] font-semibold bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-400 border border-emerald-300 dark:border-emerald-500/40 ml-1.5 uppercase" title="Claimed by {{ c.claimed_by_did }}">verified</span>
-            {% endif %}
-            {% if c.bio %}
-              <div class="text-slate-500 dark:text-slate-400 text-xs mt-0.5">{{ c.bio|truncatewords:15 }}</div>
-            {% endif %}
-            {% if c.tags %}
-              <div class="inline-flex gap-1 mt-1 flex-wrap">
-                {% for tag in c.tags %}
-                  <span class="inline-block px-1.5 py-0.5 rounded text-[10px] {% if tag.tier == 'PILLAR' %}bg-emerald-100 text-emerald-800 border border-emerald-300 dark:bg-emerald-950/40 dark:text-emerald-400 dark:border-emerald-800/60{% elif tag.tier == 'SUBGENRE' %}bg-sky-100 text-sky-800 border border-sky-300 dark:bg-sky-950/40 dark:text-sky-400 dark:border-sky-800/60{% else %}bg-purple-100 text-purple-800 border border-purple-300 dark:bg-purple-950/40 dark:text-purple-400 dark:border-purple-800/60{% endif %}">
-                    [{{ tag.label }}]
-                  </span>
-                {% endfor %}
+            <div class="flex items-center gap-3">
+              {% if c.avatar_url %}
+                <img src="{{ c.avatar_url }}" alt="{{ c.name }}" class="w-11 h-11 rounded-xl object-cover border border-slate-700/80 shrink-0" onerror="this.style.display='none'; if(this.nextElementSibling) this.nextElementSibling.classList.remove('hidden');">
+                <div class="hidden w-11 h-11 rounded-xl bg-slate-200 dark:bg-slate-800 border border-slate-700/80 flex items-center justify-center text-xs font-bold text-slate-700 dark:text-slate-300 shrink-0 select-none">
+                  {{ c.initials|default:c.name|slice:":2"|upper }}
+                </div>
+              {% elif c.avatar_blossom_hash %}
+                <div class="w-11 h-11 rounded-xl border border-purple-500/40 bg-purple-50 dark:bg-slate-900 flex items-center justify-center text-[10px] text-purple-600 dark:text-purple-300 font-mono shrink-0 select-none" title="BUD-01: {{ c.avatar_blossom_hash }}">
+                  🌸 BUD
+                </div>
+              {% else %}
+                <div class="w-11 h-11 rounded-xl bg-slate-200 dark:bg-slate-800 border border-slate-700/80 flex items-center justify-center text-xs font-bold text-slate-700 dark:text-slate-300 shrink-0 select-none">
+                  {{ c.initials|default:c.name|slice:":2"|upper }}
+                </div>
+              {% endif %}
+
+              <div class="min-w-0 flex-1">
+                <div class="flex items-center gap-2 flex-wrap">
+                  <strong class="cursor-pointer hover:text-emerald-600 dark:hover:text-emerald-400 text-base sm:text-lg font-extrabold tracking-tight text-slate-900 dark:text-white leading-snug drawer-trigger transition-colors" data-drawer-target="drawer-{{ c.id }}">{{ c.name }}</strong>
+                  {% if c.is_verified or c.claimed_by_did %}
+                    <span class="inline-block px-1.5 py-0.2 rounded-full text-[10px] font-semibold bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-400 border border-emerald-300 dark:border-emerald-500/40 uppercase" title="Claimed by {{ c.claimed_by_did }}">verified</span>
+                  {% endif %}
+                </div>
+
+                <div class="flex items-center gap-1.5 flex-wrap mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                  <span class="text-slate-600 dark:text-slate-300 font-mono font-medium">@{{ c.slug_or_handle }}</span>
+                  {% if c.pillar %}
+                    <span class="inline-block px-1.5 py-0.2 rounded text-[10px] bg-emerald-100 text-emerald-800 border border-emerald-300 dark:bg-emerald-950/40 dark:text-emerald-400 dark:border-emerald-800/60 font-semibold uppercase">
+                      [{{ c.pillar }}]
+                    </span>
+                  {% endif %}
+                  {% if c.lifecycle_status == "IN_MEMORIAM" %}
+                    <span class="inline-block px-1.5 py-0.2 rounded-full text-[10px] font-semibold bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 border border-slate-300 dark:border-slate-700" title="In Memoriam">🕯️ In Memoriam</span>
+                  {% elif c.lifecycle_status == "DEFUNCT_ARCHIVAL" %}
+                    <span class="inline-block px-1.5 py-0.2 rounded-full text-[10px] font-semibold bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300 border border-amber-300 dark:border-amber-500/40" title="Archival Group / Ensemble">🏛️ Archival Group</span>
+                  {% endif %}
+                </div>
+
+                {% if c.bio %}
+                  <p class="line-clamp-1 text-xs text-slate-500 dark:text-slate-400 max-w-md mt-0.5" title="{{ c.bio }}">{{ c.bio }}</p>
+                {% endif %}
               </div>
-            {% elif c.categories %}
-              <div class="inline-flex gap-1 mt-1 flex-wrap">
-                {% for cat in c.categories %}
-                  <span class="inline-block px-1.5 py-0.5 rounded text-[10px] bg-emerald-100 text-emerald-800 border border-emerald-300 dark:bg-emerald-950/40 dark:text-emerald-400 dark:border-emerald-800/60">[{{ cat.label }}]</span>
-                {% endfor %}
-              </div>
-            {% endif %}
+            </div>
           </td>
           <td class="metrics-cell px-3 py-3 tabular-nums text-slate-500 dark:text-slate-400 text-[11px]">
             <span>[#1s: {{ c.num_one_placements }} // Ratio: {% if c.dominance_ratio is not None %}{{ c.dominance_ratio|floatformat:2 }}{% else %}0.00{% endif %}%]</span>
           </td>
           <td class="px-3 py-3">
             <div class="flex gap-1.5 flex-wrap items-center">
-              {% for link in c.social_links %}
+              {% for link in c.ordered_links|default:c.social_links|slice:":6" %}
                 <a href="{{ link.url }}" class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border {% if link.is_primary %}border-emerald-400 dark:border-emerald-500/60 text-emerald-700 dark:text-emerald-400 bg-emerald-50/50 dark:bg-emerald-950/20{% else %}border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800/60{% endif %} hover:border-emerald-500 hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors text-[11px]" target="_blank" rel="noopener" title="{{ link.platform__label }}: {{ link.handle_display|default:link.url }}">
                   <span class="font-bold text-[10px] text-emerald-600 dark:text-emerald-400">[{{ link.platform__icon_slug|slice:":3"|upper }}]</span>
                   <span class="truncate max-w-[80px]">{{ link.handle_display|default:link.platform__label }}</span>
@@ -243,6 +259,13 @@
               {% empty %}
                 <span class="text-slate-400 dark:text-slate-600 text-xs">—</span>
               {% endfor %}
+              {% with total_links=c.ordered_links|default:c.social_links|length %}
+                {% if total_links > 6 %}
+                  <button type="button" class="drawer-trigger inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-emerald-400/60 dark:border-emerald-700/60 text-emerald-600 dark:text-emerald-400 bg-emerald-50/50 dark:bg-emerald-950/30 hover:bg-emerald-100 dark:hover:bg-emerald-900/40 text-[10px] font-mono font-bold cursor-pointer transition-colors" data-drawer-target="drawer-{{ c.id }}" title="View all {{ total_links }} links in dossier drawer">
+                    +{{ total_links|add:"-6" }} more ▾
+                  </button>
+                {% endif %}
+              {% endwith %}
             </div>
           </td>
           <td class="vote-count px-3 py-3 text-right pr-4 tabular-nums font-bold text-slate-800 dark:text-slate-200">

@@ -269,10 +269,15 @@ function initSmartScout(csrfToken, showToast) {
       var card = document.createElement('div');
       card.className = 'scout-candidate-card p-4 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 font-mono text-xs shadow-sm space-y-3';
       card.dataset.index = idx;
-      card.dataset.existingId = c.existing_creator_id || '';
 
-      var badgeHtml = c.is_enrichment
-        ? '<span class="px-2 py-0.5 rounded bg-amber-100 text-amber-800 dark:bg-amber-950/40 dark:text-amber-400 border border-amber-300 dark:border-amber-800 font-bold text-[10px]">[ EXISTING · MERGES NEW LINKS ]</span>'
+      var matchedId = c.matched_creator_id || c.existing_creator_id || '';
+      card.dataset.existingId = matchedId;
+      card.dataset.matchedCreatorId = matchedId;
+
+      var isExisting = Boolean(c.is_enrichment || matchedId);
+
+      var badgeHtml = isExisting
+        ? '<span class="px-2 py-0.5 rounded bg-amber-100 text-amber-800 dark:bg-amber-950/40 dark:text-amber-400 border border-amber-300 dark:border-amber-800 font-bold text-[10px]">[ EXISTING LISTING · MERGES NEW LINKS ]</span>'
         : '<span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-400 border border-emerald-300 dark:border-emerald-800 font-bold text-[10px]">[ NEW LISTING ]</span>';
 
       var primaryLinks = [];
@@ -320,16 +325,26 @@ function initSmartScout(csrfToken, showToast) {
         referenceHtml +
       '</div>';
 
+      var nameInputHtml = isExisting
+        ? '<div class="flex items-center justify-between mb-1">' +
+            '<label class="block text-[10px] text-slate-500 uppercase">Creator Name</label>' +
+            '<span class="text-[10px] text-amber-500 font-normal">🔒 Canonical name locked</span>' +
+          '</div>' +
+          '<input type="text" readonly class="scout-input-name w-full bg-slate-100 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 rounded px-2.5 py-1.5 text-xs text-slate-500 dark:text-slate-400 cursor-not-allowed select-none" value="' + escapeHtml(c.name || '') + '">'
+        : '<div class="flex items-center justify-between mb-1">' +
+            '<label class="block text-[10px] text-slate-500 uppercase">Creator Name</label>' +
+          '</div>' +
+          '<input type="text" class="scout-input-name w-full bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500" value="' + escapeHtml(c.name || '') + '">';
+
       card.innerHTML = '<div class="flex items-center justify-between flex-wrap gap-2 pb-2 border-b border-slate-100 dark:border-slate-800">' +
         '<div class="flex items-center gap-2">' + badgeHtml + '<span class="text-slate-400 text-[11px] truncate max-w-xs">' + escapeHtml(c.query || '') + '</span></div>' +
         '</div>' +
         '<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">' +
           '<div>' +
-            '<label class="block text-[10px] text-slate-500 uppercase mb-1">Creator Name</label>' +
-            '<input type="text" class="scout-input-name w-full bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100" value="' + escapeHtml(c.name || '') + '">' +
+            nameInputHtml +
           '</div>' +
           '<div>' +
-            '<label class="block text-[10px] text-slate-500 uppercase mb-1">Pillar</label>' +
+            '<div class="flex items-center justify-between mb-1"><label class="block text-[10px] text-slate-500 uppercase">Pillar</label></div>' +
             '<input type="text" class="scout-input-pillar w-full bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100 uppercase" value="' + escapeHtml(c.pillar || 'music') + '">' +
           '</div>' +
         '</div>' +
@@ -510,6 +525,7 @@ function initSmartScout(csrfToken, showToast) {
           tags: baseCandidate.tags || [],
           links: selectedLinks,
           existing_creator_id: card.dataset.existingId || null,
+          matched_creator_id: card.dataset.matchedCreatorId || card.dataset.existingId || null,
           add_to_registry: true
         });
       });

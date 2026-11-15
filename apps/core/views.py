@@ -309,9 +309,25 @@ class LeaderboardView(TemplateView):
                 ):
                     is_claimed_owner = True
 
+            pillar_tag = next((t for t in c.tags.all() if t.tier == "PILLAR"), None)
+            pillar_name = (
+                (pillar_tag.label or pillar_tag.slug).upper()
+                if pillar_tag
+                else (c.categories.first().label.upper() if c.categories.exists() else None)
+            )
+            words = [w for w in c.name.split() if w]
+            initials = (
+                "".join(w[0] for w in words[:2]).upper()
+                if words
+                else (c.name[:2].upper() if c.name else "CL")
+            )
+
             creators_context.append({
                 "id": c.pk,
                 "name": c.name,
+                "initials": initials,
+                "pillar": pillar_name,
+                "bio_summary": c.bio.strip() if c.bio else "",
                 "is_claimed_owner": is_claimed_owner,
                 "slug_or_handle": c.slug_or_handle,
                 "has_video_links": has_video,
@@ -378,6 +394,7 @@ class LeaderboardView(TemplateView):
                     c.social_links.select_related("platform").all()
                 ),
                 "social_links": social_links_data,
+                "ordered_links": social_links_data,
                 "tags": c_tags_serialized,
                 "categories": list(
                     c.categories.values("label", "slug")
@@ -1304,9 +1321,25 @@ class CuratorPublicRosterView(TemplateView):
                 ):
                     is_claimed_owner = True
 
+            pillar_tag = next((t for t in c.tags.all() if t.tier == "PILLAR"), None)
+            pillar_name = (
+                (pillar_tag.label or pillar_tag.slug).upper()
+                if pillar_tag
+                else (c.categories.first().label.upper() if c.categories.exists() else None)
+            )
+            words = [w for w in c.name.split() if w]
+            initials = (
+                "".join(w[0] for w in words[:2]).upper()
+                if words
+                else (c.name[:2].upper() if c.name else "CL")
+            )
+
             creators_list.append({
                 "id": c.id,
                 "name": c.name,
+                "initials": initials,
+                "pillar": pillar_name,
+                "bio_summary": c.bio.strip() if c.bio else "",
                 "is_claimed_owner": is_claimed_owner,
                 "entity_kind": c.entity_kind,
                 "entity_kind_display": c.get_entity_kind_display(),
@@ -1369,6 +1402,7 @@ class CuratorPublicRosterView(TemplateView):
                 "tags": list(c.tags.all()),
                 "categories": list(c.categories.all()),
                 "social_links": social_links_data,
+                "ordered_links": social_links_data,
             })
 
         top_picks = [c["name"] for c in creators_list[:3]]
@@ -2023,7 +2057,9 @@ class ScoutCommitView(View):
                 if not name:
                     continue
 
-                existing_creator_id = item.get("existing_creator_id")
+                existing_creator_id = (
+                    item.get("existing_creator_id") or item.get("matched_creator_id")
+                )
                 creator = None
                 if existing_creator_id:
                     creator = Creator.objects.filter(pk=existing_creator_id).first()
@@ -2033,6 +2069,13 @@ class ScoutCommitView(View):
                 if creator:
                     enriched_count += 1
                     update_fields = []
+                    # Existing-Listing Rename Guard:
+                    # Non-staff curators committing a merge append new SocialLink rows without
+                    # overwriting canonical_name or slug_or_handle.
+                    if getattr(request.user, "is_staff", False) and name and name != creator.name:
+                        creator.name = name
+                        update_fields.append("name")
+
                     if not creator.bio and item.get("bio"):
                         creator.bio = item["bio"].strip()
                         update_fields.append("bio")

@@ -42,6 +42,43 @@ class LeaderboardAnonymousTest(TestCase):
         self.assertContains(resp, "Alice")
         self.assertContains(resp, "Bob")
 
+    def test_leaderboard_row_avatar_typography_and_link_capping(self):
+        c = Creator.objects.create(
+            name="Mega Artist",
+            bio="A long descriptive bio that should be clamped in the collapsed view.",
+            avatar_url="https://example.com/avatar.jpg",
+        )
+        tag_music, _ = SubjectTag.objects.get_or_create(
+            slug="music-pillar", defaults={"label": "Music", "tier": "PILLAR"}
+        )
+        c.tags.add(tag_music)
+
+        platform = (
+            SocialPlatform.objects.filter(slug="youtube").first()
+            or SocialPlatform.objects.create(
+                slug="youtube", label="YouTube", icon_slug="youtube"
+            )
+        )
+        for i in range(8):
+            SocialLink.objects.create(
+                creator=c,
+                platform=platform,
+                url=f"https://example.com/link{i}",
+                handle_display=f"link{i}",
+            )
+
+        resp = self.client.get(reverse("core:leaderboard"))
+        self.assertEqual(resp.status_code, 200)
+        # Check avatar
+        self.assertContains(resp, "https://example.com/avatar.jpg")
+        # Check canonical name typography class
+        self.assertContains(resp, "text-base sm:text-lg font-extrabold")
+        # Check metadata row
+        self.assertContains(resp, f"@{c.slug_or_handle}")
+        self.assertContains(resp, "[MUSIC]")
+        # Check +2 more ▾ pill button (8 links total, 6 shown, 2 remaining)
+        self.assertContains(resp, "+2 more ▾")
+
 
 class CuratorVoteUniquenessTest(TestCase):
     def test_double_vote_raises_integrity_error(self):
@@ -1973,6 +2010,42 @@ class ScoutPreviewAndBatchCommitViewTest(TestCase):
         self.assertEqual(existing.avatar_url, "https://example.com/new_avatar.jpg")
         self.assertEqual(existing.social_links.count(), 2)
         self.assertTrue(CuratorVote.objects.filter(user=self.user, creator=existing).exists())
+
+    def test_scout_commit_guards_existing_creator_name_from_non_staff_rename(self):
+        self.client.force_login(self.user)
+        self.assertFalse(self.user.is_staff)
+
+        existing = Creator.objects.create(name="Authentic Band", bio="Original bio")
+        payload = {
+            "candidates": [
+                {
+                    "existing_creator_id": str(existing.id),
+                    "name": "Malicious Tampered Rename",
+                    "bio": "New bio",
+                    "pillar": "music",
+                    "links": [
+                        {
+                            "url": "https://authentic.bandcamp.com",
+                            "platform_slug": "bandcamp",
+                            "handle_display": "authentic",
+                            "selected": True,
+                        }
+                    ],
+                }
+            ]
+        }
+        resp = self.client.post(
+            reverse("core:scout_commit"),
+            data=json.dumps(payload),
+            content_type="application/json",
+        )
+        self.assertEqual(resp.status_code, 200)
+
+        existing.refresh_from_db()
+        # Canonical name protected from rename!
+        self.assertEqual(existing.name, "Authentic Band")
+        # New link was safely added
+        self.assertTrue(existing.social_links.filter(url="https://authentic.bandcamp.com").exists())
 
 
 class AutoCheckAndPriorityStackingTest(TestCase):

@@ -213,5 +213,6 @@ def scout_creator_candidate(query_or_url: str) -> dict:
         "tags": tags,
         "links": candidate_links,
         "existing_creator_id": existing_creator_id,
+        "matched_creator_id": existing_creator_id,
         "is_enrichment": is_enrichment,
     }
