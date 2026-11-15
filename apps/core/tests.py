@@ -4030,6 +4030,15 @@ class AntiVandalismGovernanceTests(TestCase):
         self.assertIn("Legacy Upstream Title", content)
         self.assertIn("Name / Listing Disputed", content)
         self.assertIn("[ ✎ Propose Name Fix ]", content)
+        self.assertIn("Provenance", content)
+
+        # Verified creator suppresses uploader credit on public UI
+        creator.is_verified = True
+        creator.save(update_fields=["is_verified"])
+        resp_verified = self.client.get(reverse("core:leaderboard"))
+        self.assertEqual(resp_verified.status_code, 200)
+        content_verified = resp_verified.content.decode("utf-8")
+        self.assertNotIn(f"Indexed by @{self.user1.username}", content_verified)
 
 
 

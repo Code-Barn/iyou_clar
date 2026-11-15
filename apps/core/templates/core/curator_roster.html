@@ -265,23 +265,12 @@
                         </span>
                       {% endif %}
                     </div>
-                    {% if c.created_by or c.upstream_aliases %}
-                    <div class="flex items-center gap-2 flex-wrap text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                      {% if c.created_by %}
-                        <span>Indexed by <span class="font-semibold text-slate-700 dark:text-slate-300">@{{ c.created_by.username }}</span></span>
-                      {% endif %}
-                      {% if c.upstream_aliases %}
-                        {% if c.created_by %}<span class="text-slate-400 dark:text-slate-600">·</span>{% endif %}
-                        <span title="Discovered upstream or external directory titles">Upstream titles: <span class="font-medium text-slate-600 dark:text-slate-300">{{ c.upstream_aliases|join:", " }}</span></span>
-                      {% endif %}
-                    </div>
-                    {% endif %}
                     <p class="text-slate-700 dark:text-slate-300 text-xs mt-1 leading-relaxed max-w-3xl">
                       {% if c.bio %}{{ c.bio }}{% else %}<span class="italic text-slate-400 dark:text-slate-500">No extended bio registered.</span>{% endif %}
                     </p>
                   </div>
                 </div>
-                <div>
+                <div class="flex items-center gap-2 flex-wrap justify-end">
                   {% if c.is_verified or c.claimed_by_did %}
                     <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-emerald-100 dark:bg-emerald-500/10 border border-emerald-300 dark:border-emerald-500/30 text-emerald-800 dark:text-emerald-400 text-xs">
                       <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
@@ -293,27 +282,71 @@
                       Unclaimed Listing
                     </span>
                   {% endif %}
+
+                  <!-- Compact ••• Provenance Toggle Button -->
+                  <button type="button"
+                          class="provenance-toggle-btn inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 transition-colors text-xs font-mono cursor-pointer"
+                          data-creator-id="{{ c.id }}"
+                          onclick="toggleProvenanceMenu('{{ c.id }}')"
+                          title="Provenance, upstream sources & name governance">
+                    <span>•••</span>
+                    <span class="text-[11px] font-semibold">Provenance</span>
+                  </button>
                 </div>
               </div>
 
-              <!-- Anti-Vandalism & Name Governance Panel -->
-              {% if request.user.is_authenticated and not c.is_verified and not c.claimed_by_did %}
-              <div class="p-2.5 rounded bg-amber-50/50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900/50 text-xs font-mono">
-                <div class="flex items-center justify-between flex-wrap gap-2">
+              <!-- Collapsible ••• Provenance & Name Governance Panel -->
+              <div id="provenance-panel-{{ c.id }}" class="hidden p-3 rounded-lg bg-slate-100/90 dark:bg-slate-900/90 border border-slate-300 dark:border-slate-800 text-xs font-mono space-y-2">
+                <div class="flex items-center justify-between pb-1.5 border-b border-slate-200 dark:border-slate-800">
                   <div class="flex items-center gap-2">
-                    <span class="text-[10px] uppercase text-amber-700 dark:text-amber-400 font-bold tracking-wider">⚖️ Name Governance</span>
-                    <span class="text-[10px] text-slate-500 dark:text-slate-400">(Unclaimed: requires 2 curator agreements)</span>
+                    <span class="text-[10px] uppercase text-emerald-600 dark:text-emerald-400 font-bold tracking-wider">••• Provenance & Governance</span>
+                    {% if not c.is_verified and not c.claimed_by_did %}
+                      <span class="text-[10px] text-slate-400 dark:text-slate-500">(Unclaimed: 2 curator consensus)</span>
+                    {% endif %}
                   </div>
+                  {% if c.is_disputed %}
+                    <span class="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-700 dark:text-amber-300 font-semibold">⚠ Under Dispute</span>
+                  {% endif %}
+                </div>
+
+                <!-- Provenance Metadata -->
+                <div class="space-y-1 text-[11px]">
+                  {% if not c.is_verified and c.created_by %}
+                    <div class="text-slate-500 dark:text-slate-400 font-mono">
+                      Indexed by <span class="text-slate-800 dark:text-slate-200 font-semibold">@{{ c.created_by.username }}</span>
+                    </div>
+                  {% endif %}
+                  {% if c.upstream_aliases %}
+                    <div class="text-slate-500 dark:text-slate-400">
+                      Upstream source titles: <span class="text-slate-800 dark:text-slate-200 font-medium">{{ c.upstream_aliases|join:", " }}</span>
+                    </div>
+                  {% endif %}
+                </div>
+
+                <!-- Name Governance & Anti-Vandalism Controls -->
+                {% if request.user.is_authenticated %}
+                <div class="pt-2 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between flex-wrap gap-2">
                   <div class="flex items-center gap-2">
-                    <button type="button"
-                            class="text-[11px] text-amber-800 dark:text-amber-300 hover:underline cursor-pointer toggle-propose-btn"
-                            data-creator-id="{{ c.id }}"
-                            onclick="toggleProposeForm('{{ c.id }}')">
-                      [ ✎ Propose Name Fix ]
-                    </button>
+                    {% if not c.is_verified and not c.claimed_by_did %}
+                      <button type="button"
+                              class="text-[11px] text-amber-700 hover:text-amber-600 dark:text-amber-400 dark:hover:text-amber-300 hover:underline cursor-pointer toggle-propose-btn font-semibold"
+                              data-creator-id="{{ c.id }}"
+                              onclick="toggleProposeForm('{{ c.id }}')">
+                        [ ✎ Propose Name Fix ]
+                      </button>
+                    {% elif request.user.is_staff or user.is_staff %}
+                      <button type="button"
+                              class="text-[11px] text-amber-700 hover:text-amber-600 dark:text-amber-400 dark:hover:text-amber-300 hover:underline cursor-pointer toggle-propose-btn font-semibold"
+                              data-creator-id="{{ c.id }}"
+                              onclick="toggleProposeForm('{{ c.id }}')">
+                        [ ✎ Staff Rename Fix ]
+                      </button>
+                    {% endif %}
+                  </div>
+                  <div>
                     {% if not c.is_disputed %}
                       <button type="button"
-                              class="text-[11px] text-red-600 dark:text-red-400 hover:underline cursor-pointer flag-dispute-btn"
+                              class="text-[11px] text-red-600 hover:text-red-500 dark:text-red-400 dark:hover:text-red-300 hover:underline cursor-pointer flag-dispute-btn"
                               data-creator-id="{{ c.id }}"
                               onclick="flagDispute(event, '{{ c.id }}', this)">
                         [ 🚩 Flag Vandalism ]
@@ -325,24 +358,24 @@
                 </div>
 
                 <!-- Hidden/Expandable Propose Form -->
-                <form id="propose-form-{{ c.id }}" class="hidden mt-2 pt-2 border-t border-amber-200 dark:border-amber-900/40 flex items-center gap-2 flex-wrap" onsubmit="submitNameProposal(event, '{{ c.id }}')">
+                <form id="propose-form-{{ c.id }}" class="hidden mt-2 pt-2 border-t border-slate-200 dark:border-slate-800 flex items-center gap-2 flex-wrap" onsubmit="submitNameProposal(event, '{{ c.id }}')">
                   <input type="text"
                          name="proposed_name"
                          placeholder="Correct canonical name..."
-                         class="bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-700/60 rounded px-2 py-1 text-slate-800 dark:text-slate-200 text-xs flex-1 min-w-[200px]"
+                         class="bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded px-2 py-1 text-slate-800 dark:text-slate-200 text-xs flex-1 min-w-[200px]"
                          required>
                   <button type="submit" class="px-2.5 py-1 rounded bg-amber-600 hover:bg-amber-500 text-white font-bold text-xs transition cursor-pointer">
-                    Submit Proposal
+                    Submit
                   </button>
                   <span class="propose-feedback-{{ c.id }} text-[11px]"></span>
                 </form>
 
                 <!-- Active Pending Proposals -->
                 {% if c.name_proposals %}
-                <div class="mt-2 pt-1.5 border-t border-amber-200/60 dark:border-amber-900/30 space-y-1.5 proposals-list-{{ c.id }}">
+                <div class="mt-2 pt-1.5 border-t border-slate-200 dark:border-slate-800 space-y-1.5 proposals-list-{{ c.id }}">
                   <span class="text-[10px] uppercase text-slate-500 dark:text-slate-400 font-semibold block">Pending Consensus Renames:</span>
                   {% for prop in c.name_proposals %}
-                    <div class="flex items-center justify-between gap-2 p-1.5 rounded bg-white/80 dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 text-xs">
+                    <div class="flex items-center justify-between gap-2 p-1.5 rounded bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs">
                       <div class="flex items-center gap-2 truncate">
                         <span class="font-bold text-slate-900 dark:text-white">"{{ prop.proposed_name }}"</span>
                         <span class="text-[10px] text-slate-400 dark:text-slate-500">by @{{ prop.proposed_by }}</span>
@@ -366,8 +399,7 @@
                   {% endfor %}
                 </div>
                 {% endif %}
-              </div>
-              {% endif %}
+                {% endif %}
               </div>
 
               {% with creator=c %}
@@ -735,6 +767,13 @@
   };
 
   /* ---- Name Governance & Anti-Vandalism Handlers ---- */
+  window.toggleProvenanceMenu = function(cid) {
+    var panel = document.getElementById("provenance-panel-" + cid);
+    if (panel) {
+      panel.classList.toggle("hidden");
+    }
+  };
+
   window.toggleProposeForm = function(cid) {
     var form = document.getElementById("propose-form-" + cid);
     if (form) {
