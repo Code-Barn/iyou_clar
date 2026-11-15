@@ -2,6 +2,7 @@ from django.contrib import admin
 
 from .models import (
     Creator,
+    CreatorNameProposal,
     CreatorTagAttestation,
     CuratorVote,
     SocialLink,
@@ -13,9 +14,45 @@ from .models import (
 
 @admin.register(Creator)
 class CreatorAdmin(admin.ModelAdmin):
-    list_display = ("name", "is_verified", "claimed_by_did", "avatar_blossom_hash", "created_at")
-    list_filter = ("is_verified",)
-    search_fields = ("name", "claimed_by_did", "avatar_blossom_hash")
+    list_display = (
+        "name",
+        "is_verified",
+        "is_disputed",
+        "claimed_by_did",
+        "avatar_blossom_hash",
+        "created_by",
+        "created_at",
+    )
+    list_filter = ("is_verified", "is_disputed", "lifecycle_status")
+    search_fields = ("name", "claimed_by_did", "avatar_blossom_hash", "upstream_aliases")
+    actions = ["resolve_dispute", "flag_dispute"]
+
+    @admin.action(description="Clear dispute flag on selected creators")
+    def resolve_dispute(self, request, queryset):
+        queryset.update(is_disputed=False)
+
+    @admin.action(description="Flag selected creators as disputed")
+    def flag_dispute(self, request, queryset):
+        queryset.update(is_disputed=True)
+
+
+@admin.register(CreatorNameProposal)
+class CreatorNameProposalAdmin(admin.ModelAdmin):
+    list_display = ("creator", "proposed_name", "proposed_by", "status", "created_at")
+    list_filter = ("status", "created_at")
+    search_fields = ("creator__name", "proposed_name", "proposed_by__username")
+    actions = ["apply_selected_proposals", "reject_selected_proposals"]
+
+    @admin.action(description="Apply selected name proposals")
+    def apply_selected_proposals(self, request, queryset):
+        for proposal in queryset.filter(status="PENDING"):
+            proposal.creator.rename_canonical(proposal.proposed_name)
+            proposal.status = "APPLIED"
+            proposal.save(update_fields=["status"])
+
+    @admin.action(description="Reject selected name proposals")
+    def reject_selected_proposals(self, request, queryset):
+        queryset.filter(status="PENDING").update(status="REJECTED")
 
 
 @admin.register(SocialPlatform)

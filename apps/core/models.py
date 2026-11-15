@@ -1,5 +1,6 @@
 import uuid
 
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.db import models
 
@@ -87,6 +88,16 @@ class Creator(models.Model):
         default="",
         help_text="SHA-256 hash of media on Blossom (BUD-01) servers",
     )
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="indexed_creators",
+    )
+    upstream_aliases = models.JSONField(default=list, blank=True)
+    previous_slugs = models.JSONField(default=list, blank=True)
+    is_disputed = models.BooleanField(default=False)
     categories = models.ManyToManyField(
         SubjectCategory, blank=True, related_name="creators"
     )
@@ -123,6 +134,26 @@ class Creator(models.Model):
     def canonical_name(self):
         """Returns creator's canonical name."""
         return self.name
+
+    def rename_canonical(self, new_name: str):
+        """Renames creator's canonical name, archiving previous slug(s) and clearing dispute."""
+        clean_name = (new_name or "").strip()
+        if not clean_name or clean_name == self.name:
+            return
+        from django.utils.text import slugify
+
+        old_slug = self.slug_or_handle
+        old_name_slug = slugify(self.name)
+
+        if not isinstance(self.previous_slugs, list):
+            self.previous_slugs = []
+        for s in [old_slug, old_name_slug]:
+            if s and s not in self.previous_slugs:
+                self.previous_slugs.append(s)
+
+        self.name = clean_name
+        self.is_disputed = False
+        self.save(update_fields=["name", "previous_slugs", "is_disputed"])
 
     @property
     def slug_or_handle(self):
@@ -279,4 +310,40 @@ class CreatorTagAttestation(models.Model):
 
     def __str__(self):
         return f"{self.user} attested {self.tag.label} on {self.creator.name}"
+
+
+class CreatorNameProposal(models.Model):
+    STATUS_CHOICES = [
+        ("PENDING", "Pending"),
+        ("APPLIED", "Applied"),
+        ("REJECTED", "Rejected"),
+    ]
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    creator = models.ForeignKey(
+        Creator, on_delete=models.CASCADE, related_name="name_proposals"
+    )
+    proposed_name = models.CharField(max_length=255)
+    proposed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="proposed_creator_names",
+    )
+    supporters = models.ManyToManyField(
+        settings.AUTH_USER_MODEL,
+        related_name="supported_name_proposals",
+        blank=True,
+    )
+    status = models.CharField(
+        max_length=20, choices=STATUS_CHOICES, default="PENDING"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        verbose_name = "Creator Name Proposal"
+        verbose_name_plural = "Creator Name Proposals"
+
+    def __str__(self):
+        return f"Rename '{self.creator.name}' -> '{self.proposed_name}' ({self.status})"
+
 

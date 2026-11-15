@@ -11,6 +11,7 @@ from .forms import CreatorSuggestionForm, extract_handle_display, normalize_url
 from .middleware import EcosystemLocalityMiddleware
 from .models import (
     Creator,
+    CreatorNameProposal,
     CreatorTagAttestation,
     CuratorVote,
     SocialLink,
@@ -3814,6 +3815,222 @@ class NostrRegistryPublishAndImportTest(TestCase):
         )
         self.assertEqual(resp.status_code, 404)
         self.assertFalse(resp.json()["valid"])
+
+
+class AntiVandalismGovernanceTests(TestCase):
+    def setUp(self):
+        self.user1 = UserModel.objects.create_user(
+            username="curator_one", email="one@test.com"
+        )
+        self.user2 = UserModel.objects.create_user(
+            username="curator_two", email="two@test.com"
+        )
+        self.staff_user = UserModel.objects.create_user(
+            username="staff_admin", email="admin@test.com", is_staff=True
+        )
+        self.web_platform, _ = SocialPlatform.objects.get_or_create(
+            slug="web",
+            defaults={"label": "Website", "icon_slug": "web", "order_rank": 1},
+        )
+        self.yt_platform, _ = SocialPlatform.objects.get_or_create(
+            slug="youtube",
+            defaults={"label": "YouTube", "icon_slug": "youtube", "order_rank": 2},
+        )
+
+    def test_scout_commit_creator_attribution_and_upstream_aliases(self):
+        self.client.force_login(self.user1)
+        url = reverse("core:scout_commit")
+        payload = {
+            "query": "Dev Lemons Music",
+            "items": [
+                {
+                    "name": "Dev Lemons",
+                    "candidate_title": "Dev Lemons Official",
+                    "aliases": ["Dev Limes"],
+                    "bio": "Music producer and educator.",
+                    "avatar_url": "https://example.com/avatar.jpg",
+                    "links": [
+                        {
+                            "platform_slug": "youtube",
+                            "url": "https://youtube.com/@devlemons",
+                            "handle_display": "@devlemons",
+                            "selected": True,
+                        }
+                    ],
+                }
+            ],
+        }
+        resp = self.client.post(
+            url, data=json.dumps(payload), content_type="application/json"
+        )
+        self.assertEqual(resp.status_code, 200)
+
+        creator = Creator.objects.get(name="Dev Lemons")
+        self.assertEqual(creator.created_by, self.user1)
+        self.assertIn("Dev Lemons Music", creator.upstream_aliases)
+        self.assertIn("Dev Lemons Official", creator.upstream_aliases)
+        self.assertIn("Dev Limes", creator.upstream_aliases)
+
+    def test_creator_search_matches_upstream_aliases(self):
+        creator = Creator.objects.create(
+            name="William Corgan",
+            created_by=self.user1,
+            upstream_aliases=["Billy Corgan", "Smashing Pumpkins"],
+        )
+        SocialLink.objects.create(
+            creator=creator,
+            platform=self.web_platform,
+            url="https://wpc.example.com",
+            handle_display="@wpc",
+            is_primary=True,
+        )
+
+        search_url = reverse("core:api_creator_search")
+        # Search by alias "billy"
+        resp = self.client.get(f"{search_url}?q=billy")
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        names = [item["canonical_name"] for item in data["results"]]
+        self.assertIn("William Corgan", names)
+
+        # Search by alias "pumpkins"
+        resp = self.client.get(f"{search_url}?q=pumpkins")
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        names = [item["canonical_name"] for item in data["results"]]
+        self.assertIn("William Corgan", names)
+
+    def test_unclaimed_consensus_rename_and_previous_slugs_archival(self):
+        creator = Creator.objects.create(name="Original Unclaimed Band")
+        orig_slug = creator.slug_or_handle
+        self.assertEqual(orig_slug, "original-unclaimed-band")
+
+        propose_url = reverse("core:propose_creator_name", kwargs={"creator_id": creator.id})
+
+        # 1st vote by user1 -> status pending
+        self.client.force_login(self.user1)
+        resp1 = self.client.post(
+            propose_url,
+            data=json.dumps({"proposed_name": "Corrected Band Name"}),
+            content_type="application/json",
+        )
+        self.assertEqual(resp1.status_code, 200)
+        data1 = resp1.json()
+        self.assertEqual(data1["status"], "pending")
+        self.assertEqual(data1["supporters_count"], 1)
+
+        creator.refresh_from_db()
+        self.assertEqual(creator.name, "Original Unclaimed Band")
+        self.assertTrue(CreatorNameProposal.objects.filter(creator=creator).exists())
+
+        # 2nd vote by user2 -> status applied, reaches consensus
+        self.client.force_login(self.user2)
+        resp2 = self.client.post(
+            propose_url,
+            data=json.dumps({"proposed_name": "Corrected Band Name"}),
+            content_type="application/json",
+        )
+        self.assertEqual(resp2.status_code, 200)
+        data2 = resp2.json()
+        self.assertEqual(data2["status"], "applied")
+        self.assertEqual(data2["canonical_name"], "Corrected Band Name")
+
+        creator.refresh_from_db()
+        self.assertEqual(creator.name, "Corrected Band Name")
+        self.assertIn(orig_slug, creator.previous_slugs)
+
+        # Historical slug resolution via manifest API
+        manifest_url = reverse(
+            "core:creator_manifest_by_handle", kwargs={"handle": f"@{orig_slug}"}
+        )
+        resp_manifest = self.client.get(manifest_url)
+        self.assertEqual(resp_manifest.status_code, 200)
+        manifest_data = resp_manifest.json()
+        self.assertEqual(manifest_data["creator"]["canonical_name"], "Corrected Band Name")
+        self.assertIn(orig_slug, manifest_data["creator"]["previous_slugs"])
+
+    def test_claimed_creator_rename_guard_and_staff_override(self):
+        claimed_creator = Creator.objects.create(
+            name="Claimed Artist",
+            claimed_by_did="nostr:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+            is_verified=True,
+        )
+        propose_url = reverse(
+            "core:propose_creator_name", kwargs={"creator_id": claimed_creator.id}
+        )
+
+        # Non-staff curator attempt -> 403 Forbidden
+        self.client.force_login(self.user1)
+        resp_forbidden = self.client.post(
+            propose_url,
+            data=json.dumps({"proposed_name": "Hacked Name"}),
+            content_type="application/json",
+        )
+        self.assertEqual(resp_forbidden.status_code, 403)
+        claimed_creator.refresh_from_db()
+        self.assertEqual(claimed_creator.name, "Claimed Artist")
+
+        # Staff curator attempt -> immediate rename
+        self.client.force_login(self.staff_user)
+        resp_staff = self.client.post(
+            propose_url,
+            data=json.dumps({"proposed_name": "Verified Artist Canonical"}),
+            content_type="application/json",
+        )
+        self.assertEqual(resp_staff.status_code, 200)
+        self.assertEqual(resp_staff.json()["status"], "applied")
+        claimed_creator.refresh_from_db()
+        self.assertEqual(claimed_creator.name, "Verified Artist Canonical")
+
+    def test_flag_creator_dispute(self):
+        creator = Creator.objects.create(name="Questionable Listing")
+        self.assertFalse(creator.is_disputed)
+
+        flag_url = reverse("core:flag_creator_dispute", kwargs={"creator_id": creator.id})
+
+        # Unauthenticated -> 401
+        resp_anon = self.client.post(flag_url)
+        self.assertEqual(resp_anon.status_code, 401)
+
+        # Authenticated -> sets is_disputed = True
+        self.client.force_login(self.user1)
+        resp_flag = self.client.post(flag_url)
+        self.assertEqual(resp_flag.status_code, 200)
+        self.assertTrue(resp_flag.json()["is_disputed"])
+
+        creator.refresh_from_db()
+        self.assertTrue(creator.is_disputed)
+
+        # Applying a canonical rename clears dispute
+        creator.rename_canonical("Resolved Listing Name")
+        creator.refresh_from_db()
+        self.assertFalse(creator.is_disputed)
+
+    def test_dossier_drawer_renders_attribution_upstream_and_disputed(self):
+        creator = Creator.objects.create(
+            name="Test Attributed Creator",
+            created_by=self.user1,
+            upstream_aliases=["Legacy Upstream Title"],
+            is_disputed=True,
+        )
+        SocialLink.objects.create(
+            creator=creator,
+            platform=self.web_platform,
+            url="https://example.com/test",
+            handle_display="@testattributed",
+            is_primary=True,
+        )
+
+        self.client.force_login(self.user1)
+        resp = self.client.get(reverse("core:leaderboard"))
+        self.assertEqual(resp.status_code, 200)
+        content = resp.content.decode("utf-8")
+
+        self.assertIn(f"@{self.user1.username}", content)
+        self.assertIn("Legacy Upstream Title", content)
+        self.assertIn("Name / Listing Disputed", content)
+        self.assertIn("[ ✎ Propose Name Fix ]", content)
+
 
 
 

@@ -35,6 +35,16 @@ urlpatterns = [
         views.VerifyBacklinkView.as_view(),
         name="verify_creator_backlink",
     ),
+    path(
+        "creator/<uuid:creator_id>/propose-name/",
+        views.ProposeCreatorNameView.as_view(),
+        name="propose_creator_name",
+    ),
+    path(
+        "creator/<uuid:creator_id>/flag-dispute/",
+        views.FlagCreatorDisputeView.as_view(),
+        name="flag_creator_dispute",
+    ),
     path("export/", views.ExportRegistryView.as_view(), name="export_registry"),
     path(
         "api/v1/registry/nostr-payload/",

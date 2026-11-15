@@ -259,7 +259,23 @@
                           🌸 BUD-01: {{ c.avatar_blossom_hash|slice:":10" }}...
                         </span>
                       {% endif %}
+                      {% if c.is_disputed %}
+                        <span class="text-[10px] px-2 py-0.5 rounded bg-amber-500/20 border border-amber-500/40 text-amber-700 dark:text-amber-300 font-semibold inline-flex items-center gap-1" title="Curator consensus review requested for name dispute or vandalism">
+                          <span>⚠</span> Name / Listing Disputed
+                        </span>
+                      {% endif %}
                     </div>
+                    {% if c.created_by or c.upstream_aliases %}
+                    <div class="flex items-center gap-2 flex-wrap text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                      {% if c.created_by %}
+                        <span>Indexed by <span class="font-semibold text-slate-700 dark:text-slate-300">@{{ c.created_by.username }}</span></span>
+                      {% endif %}
+                      {% if c.upstream_aliases %}
+                        {% if c.created_by %}<span class="text-slate-400 dark:text-slate-600">·</span>{% endif %}
+                        <span title="Discovered upstream or external directory titles">Upstream titles: <span class="font-medium text-slate-600 dark:text-slate-300">{{ c.upstream_aliases|join:", " }}</span></span>
+                      {% endif %}
+                    </div>
+                    {% endif %}
                     <p class="text-slate-700 dark:text-slate-300 text-xs mt-1 leading-relaxed max-w-3xl">
                       {% if c.bio %}{{ c.bio }}{% else %}<span class="italic text-slate-400 dark:text-slate-500">No extended bio registered.</span>{% endif %}
                     </p>
@@ -271,8 +287,87 @@
                       <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                       Attested DID: <span class="text-slate-900 dark:text-slate-200 font-semibold">{{ c.claimed_by_did|truncatechars:24 }}</span>
                     </span>
+                  {% else %}
+                    <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-amber-100 dark:bg-amber-500/10 border border-amber-300 dark:border-amber-500/30 text-amber-800 dark:text-amber-400 text-xs">
+                      <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
+                      Unclaimed Listing
+                    </span>
                   {% endif %}
                 </div>
+              </div>
+
+              <!-- Anti-Vandalism & Name Governance Panel -->
+              {% if request.user.is_authenticated and not c.is_verified and not c.claimed_by_did %}
+              <div class="p-2.5 rounded bg-amber-50/50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900/50 text-xs font-mono">
+                <div class="flex items-center justify-between flex-wrap gap-2">
+                  <div class="flex items-center gap-2">
+                    <span class="text-[10px] uppercase text-amber-700 dark:text-amber-400 font-bold tracking-wider">⚖️ Name Governance</span>
+                    <span class="text-[10px] text-slate-500 dark:text-slate-400">(Unclaimed: requires 2 curator agreements)</span>
+                  </div>
+                  <div class="flex items-center gap-2">
+                    <button type="button"
+                            class="text-[11px] text-amber-800 dark:text-amber-300 hover:underline cursor-pointer toggle-propose-btn"
+                            data-creator-id="{{ c.id }}"
+                            onclick="toggleProposeForm('{{ c.id }}')">
+                      [ ✎ Propose Name Fix ]
+                    </button>
+                    {% if not c.is_disputed %}
+                      <button type="button"
+                              class="text-[11px] text-red-600 dark:text-red-400 hover:underline cursor-pointer flag-dispute-btn"
+                              data-creator-id="{{ c.id }}"
+                              onclick="flagDispute(event, '{{ c.id }}', this)">
+                        [ 🚩 Flag Vandalism ]
+                      </button>
+                    {% else %}
+                      <span class="text-[10px] text-amber-600 dark:text-amber-400 font-semibold">[ ⚠ Under Dispute ]</span>
+                    {% endif %}
+                  </div>
+                </div>
+
+                <!-- Hidden/Expandable Propose Form -->
+                <form id="propose-form-{{ c.id }}" class="hidden mt-2 pt-2 border-t border-amber-200 dark:border-amber-900/40 flex items-center gap-2 flex-wrap" onsubmit="submitNameProposal(event, '{{ c.id }}')">
+                  <input type="text"
+                         name="proposed_name"
+                         placeholder="Correct canonical name..."
+                         class="bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-700/60 rounded px-2 py-1 text-slate-800 dark:text-slate-200 text-xs flex-1 min-w-[200px]"
+                         required>
+                  <button type="submit" class="px-2.5 py-1 rounded bg-amber-600 hover:bg-amber-500 text-white font-bold text-xs transition cursor-pointer">
+                    Submit Proposal
+                  </button>
+                  <span class="propose-feedback-{{ c.id }} text-[11px]"></span>
+                </form>
+
+                <!-- Active Pending Proposals -->
+                {% if c.name_proposals %}
+                <div class="mt-2 pt-1.5 border-t border-amber-200/60 dark:border-amber-900/30 space-y-1.5 proposals-list-{{ c.id }}">
+                  <span class="text-[10px] uppercase text-slate-500 dark:text-slate-400 font-semibold block">Pending Consensus Renames:</span>
+                  {% for prop in c.name_proposals %}
+                    <div class="flex items-center justify-between gap-2 p-1.5 rounded bg-white/80 dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 text-xs">
+                      <div class="flex items-center gap-2 truncate">
+                        <span class="font-bold text-slate-900 dark:text-white">"{{ prop.proposed_name }}"</span>
+                        <span class="text-[10px] text-slate-400 dark:text-slate-500">by @{{ prop.proposed_by }}</span>
+                      </div>
+                      <div class="flex items-center gap-2 shrink-0">
+                        {% if prop.user_supported %}
+                          <span class="text-[11px] px-2 py-0.5 rounded bg-emerald-100 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 font-semibold">
+                            ✓ Agreed ({{ prop.supporters_count }}/2)
+                          </span>
+                        {% else %}
+                          <button type="button"
+                                  class="agree-prop-btn text-[11px] px-2 py-0.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-bold transition cursor-pointer"
+                                  data-creator-id="{{ c.id }}"
+                                  data-prop-name="{{ prop.proposed_name }}"
+                                  onclick="agreeToProposal(event, '{{ c.id }}', '{{ prop.proposed_name|escapejs }}', this)">
+                            [ ✓ Agree ({{ prop.supporters_count }}/2) ]
+                          </button>
+                        {% endif %}
+                      </div>
+                    </div>
+                  {% endfor %}
+                </div>
+                {% endif %}
+              </div>
+              {% endif %}
               </div>
 
               {% with creator=c %}
@@ -600,7 +695,7 @@
     });
   });
 
-  /* ---- Backlink Verification AJAX ---- */
+    /* ---- Backlink Verification AJAX ---- */
   window.verifyBacklink = function(e, cid, linkId, btn) {
     if (e) {
       e.preventDefault();
@@ -636,6 +731,122 @@
       btn.disabled = false;
       btn.innerHTML = '<span class="text-rose-500">\u2715 Network error</span>';
       setTimeout(function() { btn.innerHTML = origText; }, 4000);
+    });
+  };
+
+  /* ---- Name Governance & Anti-Vandalism Handlers ---- */
+  window.toggleProposeForm = function(cid) {
+    var form = document.getElementById("propose-form-" + cid);
+    if (form) {
+      form.classList.toggle("hidden");
+    }
+  };
+
+  window.submitNameProposal = function(e, cid) {
+    e.preventDefault();
+    var form = document.getElementById("propose-form-" + cid);
+    if (!form) return;
+    var input = form.querySelector("input[name='proposed_name']");
+    var nameVal = input ? input.value.trim() : "";
+    if (!nameVal) return;
+
+    var feedback = form.querySelector(".propose-feedback-" + cid);
+    if (feedback) feedback.textContent = "Submitting...";
+
+    fetch("/creator/" + cid + "/propose-name/", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-CSRFToken": csrfToken
+      },
+      body: JSON.stringify({ proposed_name: nameVal })
+    })
+    .then(function(r) { return r.json().then(function(d) { return { ok: r.ok, data: d }; }); })
+    .then(function(res) {
+      if (res.ok) {
+        if (res.data.status === "applied") {
+          alert("Canonical name updated: " + res.data.canonical_name);
+          window.location.reload();
+        } else {
+          if (feedback) feedback.textContent = "Proposal recorded (1/2). Waiting on 2nd curator.";
+          setTimeout(function() { window.location.reload(); }, 1000);
+        }
+      } else {
+        var err = (res.data && res.data.error) ? res.data.error : "Failed to propose name";
+        if (feedback) feedback.textContent = "Error: " + err;
+      }
+    })
+    .catch(function() {
+      if (feedback) feedback.textContent = "Network error";
+    });
+  };
+
+  window.agreeToProposal = function(e, cid, propName, btn) {
+    if (e) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+    var origText = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML = '<span class="animate-pulse">Agreeing...</span>';
+
+    fetch("/creator/" + cid + "/propose-name/", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-CSRFToken": csrfToken
+      },
+      body: JSON.stringify({ proposed_name: propName })
+    })
+    .then(function(r) { return r.json().then(function(d) { return { ok: r.ok, data: d }; }); })
+    .then(function(res) {
+      if (res.ok) {
+        if (res.data.status === "applied") {
+          alert("Consensus reached! Name updated to " + res.data.canonical_name);
+          window.location.reload();
+        } else {
+          window.location.reload();
+        }
+      } else {
+        btn.disabled = false;
+        btn.innerHTML = origText;
+        var err = (res.data && res.data.error) ? res.data.error : "Error";
+        alert(err);
+      }
+    })
+    .catch(function() {
+      btn.disabled = false;
+      btn.innerHTML = origText;
+    });
+  };
+
+  window.flagDispute = function(e, cid, btn) {
+    if (e) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+    if (!confirm("Flag this creator listing for curator name dispute / vandalism review?")) {
+      return;
+    }
+    btn.disabled = true;
+
+    fetch("/creator/" + cid + "/flag-dispute/", {
+      method: "POST",
+      headers: {
+        "X-CSRFToken": csrfToken
+      }
+    })
+    .then(function(r) { return r.json().then(function(d) { return { ok: r.ok, data: d }; }); })
+    .then(function(res) {
+      if (res.ok) {
+        btn.outerHTML = '<span class="text-[10px] text-amber-600 dark:text-amber-400 font-semibold">[ \u26a0 Under Dispute ]</span>';
+        setTimeout(function() { window.location.reload(); }, 600);
+      } else {
+        btn.disabled = false;
+      }
+    })
+    .catch(function() {
+      btn.disabled = false;
     });
   };
 </script>

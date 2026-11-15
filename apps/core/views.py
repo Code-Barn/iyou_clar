@@ -39,6 +39,7 @@ from .harvester import (
 from .media_embeds import get_creator_preview, get_embed_preview
 from .models import (
     Creator,
+    CreatorNameProposal,
     CreatorTagAttestation,
     CuratorVote,
     SocialLink,
@@ -226,6 +227,23 @@ class LeaderboardView(TemplateView):
             else set()
         )
 
+        page_creator_ids = [c.pk for c in page_obj.object_list]
+        proposals_by_creator = {}
+        if page_creator_ids:
+            pending_props = CreatorNameProposal.objects.filter(
+                creator_id__in=page_creator_ids, status="PENDING"
+            ).prefetch_related("supporters", "proposed_by")
+            user_id = self.request.user.pk if self.request.user.is_authenticated else None
+            for p in pending_props:
+                supporter_ids = {s.pk for s in p.supporters.all()}
+                proposals_by_creator.setdefault(p.creator_id, []).append({
+                    "id": str(p.id),
+                    "proposed_name": p.proposed_name,
+                    "proposed_by": p.proposed_by.username,
+                    "supporters_count": len(supporter_ids),
+                    "user_supported": (user_id in supporter_ids) if user_id else False,
+                })
+
         creators_context = []
         for c in page_obj.object_list:
             c_tags_map = {tag.pk: tag for tag in c.tags.all()}
@@ -393,6 +411,11 @@ class LeaderboardView(TemplateView):
                 "preview": get_creator_preview(
                     c.social_links.select_related("platform").all()
                 ),
+                "created_by": c.created_by,
+                "upstream_aliases": c.upstream_aliases or [],
+                "is_disputed": c.is_disputed,
+                "previous_slugs": c.previous_slugs or [],
+                "name_proposals": proposals_by_creator.get(c.pk, []),
                 "social_links": social_links_data,
                 "ordered_links": social_links_data,
                 "tags": c_tags_serialized,
@@ -1264,6 +1287,22 @@ class CuratorPublicRosterView(TemplateView):
             )
         }
 
+        proposals_by_creator = {}
+        if creator_ids:
+            pending_props = CreatorNameProposal.objects.filter(
+                creator_id__in=creator_ids, status="PENDING"
+            ).prefetch_related("supporters", "proposed_by")
+            user_id = self.request.user.pk if self.request.user.is_authenticated else None
+            for p in pending_props:
+                supporter_ids = {s.pk for s in p.supporters.all()}
+                proposals_by_creator.setdefault(p.creator_id, []).append({
+                    "id": str(p.id),
+                    "proposed_name": p.proposed_name,
+                    "proposed_by": p.proposed_by.username,
+                    "supporters_count": len(supporter_ids),
+                    "user_supported": (user_id in supporter_ids) if user_id else False,
+                })
+
         creators_list = []
         for v in votes:
             c = v.creator
@@ -1399,6 +1438,11 @@ class CuratorPublicRosterView(TemplateView):
                 "preview": get_creator_preview(
                     c.social_links.select_related("platform").all()
                 ),
+                "created_by": c.created_by,
+                "upstream_aliases": c.upstream_aliases or [],
+                "is_disputed": c.is_disputed,
+                "previous_slugs": c.previous_slugs or [],
+                "name_proposals": proposals_by_creator.get(c.id, []),
                 "tags": list(c.tags.all()),
                 "categories": list(c.categories.all()),
                 "social_links": social_links_data,
@@ -1530,6 +1574,9 @@ def build_creator_manifest_payload(creator, request=None):
         "lifecycle_status": creator.lifecycle_status,
         "nip05": nip05,
         "lineage": lineage_data,
+        "upstream_aliases": creator.upstream_aliases or [],
+        "previous_slugs": creator.previous_slugs or [],
+        "is_disputed": creator.is_disputed,
         "creator": {
             "id": str(creator.id),
             "handle": derived_handle,
@@ -1537,6 +1584,9 @@ def build_creator_manifest_payload(creator, request=None):
             "entity_kind": creator.entity_kind,
             "lifecycle_status": creator.lifecycle_status,
             "lineage": lineage_data,
+            "upstream_aliases": creator.upstream_aliases or [],
+            "previous_slugs": creator.previous_slugs or [],
+            "is_disputed": creator.is_disputed,
             "did": creator.claimed_by_did,
             "nostr_pubkey": nostr_pubkey,
             "nip05": nip05,
@@ -1604,6 +1654,23 @@ class CreatorManifestView(View):
                 creator = Creator.objects.filter(
                     Q(name__iexact=handle.strip()) | Q(name__iexact=clean_h)
                 ).first()
+
+            if not creator:
+                # Fallback to historical slugs
+                candidate = Creator.objects.filter(
+                    Q(previous_slugs__icontains=f'"{clean_h}"')
+                    | Q(previous_slugs__icontains=clean_h)
+                ).first()
+                if not candidate:
+                    for c_check in Creator.objects.all():
+                        if c_check.slug_or_handle.lower() == clean_h.lower():
+                            candidate = c_check
+                            break
+                        if clean_h.lower() in [s.lower() for s in (c_check.previous_slugs or [])]:
+                            candidate = c_check
+                            break
+                if candidate:
+                    creator = candidate
 
             if creator:
                 creator = (
@@ -1674,12 +1741,13 @@ class CreatorSearchApiView(View):
                 | Q(bio__icontains=q)
                 | Q(social_links__handle_display__icontains=clean_q)
                 | Q(social_links__url__icontains=q)
+                | Q(upstream_aliases__icontains=clean_q)
             )
             if clean_q and clean_q != q:
-                q_filter |= Q(name__icontains=clean_q)
+                q_filter |= Q(name__icontains=clean_q) | Q(upstream_aliases__icontains=clean_q)
             if "-" in clean_q or "_" in clean_q:
                 spaced = clean_q.replace("-", " ").replace("_", " ")
-                q_filter |= Q(name__icontains=spaced)
+                q_filter |= Q(name__icontains=spaced) | Q(upstream_aliases__icontains=spaced)
             qs = qs.filter(q_filter)
 
         # 2. pillar: filter by pillar slug/label
@@ -2066,6 +2134,27 @@ class ScoutCommitView(View):
                 if not creator:
                     creator = Creator.objects.filter(name__iexact=name).first()
 
+                # Gather upstream alias candidates
+                upstream_candidates = []
+                orig_query = (body.get("query") or item.get("query") or "").strip()
+                if (
+                    orig_query
+                    and orig_query.lower() != name.lower()
+                    and orig_query not in upstream_candidates
+                ):
+                    upstream_candidates.append(orig_query)
+                raw_title = (item.get("candidate_title") or item.get("raw_title") or "").strip()
+                if (
+                    raw_title
+                    and raw_title.lower() != name.lower()
+                    and raw_title not in upstream_candidates
+                ):
+                    upstream_candidates.append(raw_title)
+                for alias in item.get("aliases", []):
+                    clean_alias = alias.strip() if isinstance(alias, str) else ""
+                    if clean_alias and clean_alias not in upstream_candidates:
+                        upstream_candidates.append(clean_alias)
+
                 if creator:
                     enriched_count += 1
                     update_fields = []
@@ -2082,6 +2171,16 @@ class ScoutCommitView(View):
                     if not creator.avatar_url and item.get("avatar_url"):
                         creator.avatar_url = item["avatar_url"].strip()
                         update_fields.append("avatar_url")
+                    if upstream_candidates:
+                        cur_aliases = list(creator.upstream_aliases or [])
+                        added = False
+                        for a in upstream_candidates:
+                            if a not in cur_aliases:
+                                cur_aliases.append(a)
+                                added = True
+                        if added:
+                            creator.upstream_aliases = cur_aliases
+                            update_fields.append("upstream_aliases")
                     if update_fields:
                         creator.save(update_fields=update_fields)
                 else:
@@ -2089,6 +2188,8 @@ class ScoutCommitView(View):
                         name=name,
                         bio=(item.get("bio") or "").strip(),
                         avatar_url=(item.get("avatar_url") or "").strip(),
+                        created_by=request.user,
+                        upstream_aliases=upstream_candidates,
                     )
                     created_count += 1
 
@@ -2197,6 +2298,120 @@ class ScoutCommitView(View):
                 "creators_created": created_count,
                 "links_created": links_created,
                 "votes_created": voted_count,
+            }
+        )
+
+
+class ProposeCreatorNameView(View):
+    def post(self, request, creator_id):
+        if not request.user.is_authenticated:
+            return JsonResponse({"error": "Authentication required."}, status=401)
+
+        creator = get_object_or_404(Creator, pk=creator_id)
+
+        proposed_name = ""
+        try:
+            if request.body:
+                data = json.loads(request.body)
+                proposed_name = (data.get("proposed_name") or data.get("name") or "").strip()
+        except Exception:
+            pass
+        if not proposed_name:
+            proposed_name = (
+                request.POST.get("proposed_name") or request.POST.get("name") or ""
+            ).strip()
+
+        if not proposed_name:
+            return JsonResponse({"error": "Proposed name is required."}, status=400)
+
+        # Claimed or verified listing guard: only staff or owner can propose/change name
+        is_staff = getattr(request.user, "is_staff", False)
+        if (creator.is_verified or creator.claimed_by_did) and not is_staff:
+            return JsonResponse(
+                {
+                    "error": (
+                        "Claimed or verified creators can only be renamed by their owner or staff."
+                    )
+                },
+                status=403,
+            )
+
+        # Staff can immediately rename
+        if is_staff:
+            creator.rename_canonical(proposed_name)
+            return JsonResponse(
+                {
+                    "valid": True,
+                    "status": "applied",
+                    "canonical_name": creator.canonical_name,
+                    "message": "Canonical name updated by staff.",
+                }
+            )
+
+        # Unclaimed listing: consensus required (>= 2 curators)
+        proposal = CreatorNameProposal.objects.filter(
+            creator=creator,
+            proposed_name__iexact=proposed_name,
+            status="PENDING",
+        ).first()
+
+        if not proposal:
+            proposal = CreatorNameProposal.objects.create(
+                creator=creator,
+                proposed_name=proposed_name,
+                proposed_by=request.user,
+                status="PENDING",
+            )
+
+        proposal.supporters.add(request.user)
+        supporter_count = proposal.supporters.count()
+
+        if supporter_count >= 2:
+            creator.rename_canonical(proposal.proposed_name)
+            proposal.status = "APPLIED"
+            proposal.save(update_fields=["status"])
+            return JsonResponse(
+                {
+                    "valid": True,
+                    "status": "applied",
+                    "canonical_name": creator.canonical_name,
+                    "proposal_id": str(proposal.id),
+                    "supporters_count": supporter_count,
+                    "message": (
+                        f"Consensus reached ({supporter_count}/2 curators). Canonical name updated."
+                    ),
+                }
+            )
+        else:
+            return JsonResponse(
+                {
+                    "valid": True,
+                    "status": "pending",
+                    "proposal_id": str(proposal.id),
+                    "proposed_name": proposal.proposed_name,
+                    "supporters_count": supporter_count,
+                    "required_supporters": 2,
+                    "message": (
+                        f"Proposal recorded. {2 - supporter_count} more curator agreement needed."
+                    ),
+                }
+            )
+
+
+class FlagCreatorDisputeView(View):
+    def post(self, request, creator_id):
+        if not request.user.is_authenticated:
+            return JsonResponse({"error": "Authentication required."}, status=401)
+
+        creator = get_object_or_404(Creator, pk=creator_id)
+        creator.is_disputed = True
+        creator.save(update_fields=["is_disputed"])
+
+        return JsonResponse(
+            {
+                "valid": True,
+                "is_disputed": True,
+                "message": "Listing flagged for curator dispute / name review.",
             }
         )
 
