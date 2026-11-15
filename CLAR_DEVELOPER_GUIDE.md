@@ -177,6 +177,8 @@ flowchart TD
 | `POST` | `/ingest/` | Anonymous | Submit new creator suggestion (pending review) |
 | `GET` | `/export/` | Authenticated | Export registry JSON |
 | `GET` | `/export/?format=nostr_30024` | Authenticated | Export registry as Nostr Kind 30024 replaceable event |
+| `GET` | `/api/v1/registry/nostr-payload/` | Authenticated | Generate unsigned Kind 30024 event payload & relay list for enclave signing |
+| `POST` | `/registry/import-nostr/` | Authenticated | Preview or idempotently commit inbound curator Kind 30024 registry from Nostr relays |
 
 ### Public Cross-Satellite Creator Search API (`GET /api/v1/creators/search/`)
 

@@ -46,6 +46,11 @@ from .models import (
     SubjectCategory,
     SubjectTag,
 )
+from .nostr_curation import (
+    build_unsigned_curation_event,
+    decode_npub,
+    fetch_curator_nostr_list,
+)
 from .scout import scout_creator_candidate
 from .scraper import verify_token_in_profile
 
@@ -530,6 +535,151 @@ class ExportRegistryView(LoginRequiredMixin, View):
             "app": "iyou_clar",
         })
 
+
+class NostrCurationPayloadView(LoginRequiredMixin, View):
+    def dispatch(self, request, *args, **kwargs):
+        if not request.user.is_authenticated:
+            return JsonResponse({"valid": False, "error": "Authentication required"}, status=401)
+        return super().dispatch(request, *args, **kwargs)
+
+    def get(self, request):
+        votes = CuratorVote.objects.filter(user=request.user).select_related(
+            "creator"
+        ).prefetch_related(
+            "creator__tags",
+            "creator__categories",
+            "creator__social_links__platform",
+        )
+        relays = getattr(
+            settings,
+            "NOSTR_RELAYS",
+            ["wss://relay.iyou.me", "ws://127.0.0.1:9003"],
+        )
+        event = build_unsigned_curation_event(request.user, votes)
+        return JsonResponse({
+            "valid": True,
+            "event": event,
+            "relays": relays,
+        })
+
+
+class ImportNostrRegistryView(LoginRequiredMixin, View):
+    def dispatch(self, request, *args, **kwargs):
+        if not request.user.is_authenticated:
+            return JsonResponse({"valid": False, "error": "Authentication required"}, status=401)
+        return super().dispatch(request, *args, **kwargs)
+
+    def post(self, request):
+        if request.content_type == "application/json" and request.body:
+            try:
+                body = json.loads(request.body)
+            except Exception:
+                return JsonResponse({"valid": False, "error": "Invalid JSON"}, status=400)
+        else:
+            body = request.POST
+
+        npub_or_hex = (body.get("npub_or_hex") or "").strip()
+        mode = (body.get("mode") or "preview").strip().lower()
+
+        if not npub_or_hex:
+            return JsonResponse({"valid": False, "error": "npub_or_hex is required"}, status=400)
+
+        try:
+            pubkey_hex = decode_npub(npub_or_hex).lower()
+        except Exception as e:
+            return JsonResponse({"valid": False, "error": f"Invalid pubkey/npub: {e}"}, status=400)
+
+        if len(pubkey_hex) != 64 or not all(c in "0123456789abcdef" for c in pubkey_hex):
+            return JsonResponse({"valid": False, "error": "Invalid 64-char hex pubkey"}, status=400)
+
+        result = fetch_curator_nostr_list(pubkey_hex)
+        if not result:
+            return JsonResponse(
+                {"valid": False, "error": "No Kind 30024 curation event found for this pubkey"},
+                status=404,
+            )
+
+        matched_creators = result.get("matched_creators", [])
+        unmatched_entries = result.get("unmatched_entries", [])
+
+        if mode == "preview":
+            matched_serializable = []
+            for m in matched_creators:
+                matched_serializable.append({
+                    "id": m["id"],
+                    "handle": m["handle"],
+                    "canonical_name": m["canonical_name"],
+                    "avatar_url": m["avatar_url"],
+                    "avatar_blossom_hash": m["avatar_blossom_hash"],
+                    "pillar": m["pillar"],
+                    "lifecycle_status": m["lifecycle_status"],
+                    "is_verified": m["is_verified"],
+                })
+
+            return JsonResponse({
+                "valid": True,
+                "curator_pubkey": pubkey_hex,
+                "event_created_at": result.get("event_created_at"),
+                "matched": matched_serializable,
+                "unmatched": unmatched_entries,
+            })
+
+        elif mode == "commit":
+            creator_ids_filter = body.get("creator_ids")
+            if creator_ids_filter and isinstance(creator_ids_filter, list):
+                allowed_ids = set(str(cid) for cid in creator_ids_filter)
+                target_creators = [
+                    m["creator"] for m in matched_creators if str(m["id"]) in allowed_ids
+                ]
+            else:
+                target_creators = [m["creator"] for m in matched_creators]
+
+            user_existing_votes = set(
+                CuratorVote.objects.filter(user=request.user).values_list("creator_id", flat=True)
+            )
+            max_priority = (
+                CuratorVote.objects.filter(user=request.user).aggregate(m=Max("priority"))["m"]
+                or 0
+            )
+
+            added_count = 0
+            already_in_registry = 0
+            next_priority = max_priority + 1
+
+            locality = getattr(request, "locality", {})
+            country = locality.get("country") if isinstance(locality, dict) else None
+            state = locality.get("state") if isinstance(locality, dict) else None
+            loc = locality.get("locality") if isinstance(locality, dict) else None
+
+            with transaction.atomic():
+                for creator in target_creators:
+                    if creator.id in user_existing_votes:
+                        already_in_registry += 1
+                        continue
+                    _, created = CuratorVote.objects.get_or_create(
+                        user=request.user,
+                        creator=creator,
+                        defaults={
+                            "priority": next_priority,
+                            "vote_country": country,
+                            "vote_state": state,
+                            "vote_locality": loc,
+                        },
+                    )
+                    if created:
+                        user_existing_votes.add(creator.id)
+                        next_priority += 1
+                        added_count += 1
+                    else:
+                        already_in_registry += 1
+
+            return JsonResponse({
+                "valid": True,
+                "added_count": added_count,
+                "already_in_registry": already_in_registry,
+            })
+
+        return JsonResponse({"valid": False, "error": f"Invalid mode '{mode}'"}, status=400)
 
 
 class ToggleVoteView(LoginRequiredMixin, View):

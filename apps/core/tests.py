@@ -3471,6 +3471,278 @@ class Nip05AndBacklinkVerificationTest(TestCase):
         self.assertFalse(data["verified"])
 
 
+class NostrRegistryPublishAndImportTest(TestCase):
+    def setUp(self):
+        self.user = UserModel.objects.create_user(username="nostr_curator")
+        self.platform_yt = (
+            SocialPlatform.objects.filter(slug="youtube").first()
+            or SocialPlatform.objects.create(
+                slug="youtube", label="YouTube", icon_slug="youtube"
+            )
+        )
+        self.platform_web = (
+            SocialPlatform.objects.filter(slug="web").first()
+            or SocialPlatform.objects.create(
+                slug="web", label="Website", icon_slug="web"
+            )
+        )
+        self.tag_music, _ = SubjectTag.objects.get_or_create(
+            slug="music", defaults={"label": "Music", "tier": "PILLAR"}
+        )
+        self.tag_synth, _ = SubjectTag.objects.get_or_create(
+            slug="synthesizer", defaults={"label": "Synthesizer", "tier": "NICHE"}
+        )
+
+        self.c1 = Creator.objects.create(
+            name="Dev Lemons", entity_kind="INDIVIDUAL", lifecycle_status="ACTIVE"
+        )
+        self.c1.tags.add(self.tag_music, self.tag_synth)
+        SocialLink.objects.create(
+            creator=self.c1,
+            platform=self.platform_yt,
+            url="https://youtube.com/@devlemons",
+            handle_display="@devlemons",
+            is_primary=True,
+            is_verified=True,
+        )
+
+        self.c2 = Creator.objects.create(
+            name="Apex Twin", entity_kind="INDIVIDUAL", lifecycle_status="ACTIVE"
+        )
+        self.c2.tags.add(self.tag_music)
+        SocialLink.objects.create(
+            creator=self.c2,
+            platform=self.platform_web,
+            url="https://apextwin.me",
+            handle_display="apextwin",
+            is_primary=True,
+        )
+
+        self.c3 = Creator.objects.create(
+            name="Quantum Sound", entity_kind="INDIVIDUAL", lifecycle_status="ACTIVE"
+        )
+
+    def test_build_unsigned_curation_event_structure(self):
+        from .nostr_curation import build_unsigned_curation_event
+
+        CuratorVote.objects.create(user=self.user, creator=self.c1, priority=1)
+        CuratorVote.objects.create(user=self.user, creator=self.c2, priority=2)
+
+        votes_qs = CuratorVote.objects.filter(user=self.user)
+        event = build_unsigned_curation_event(self.user, votes_qs)
+
+        self.assertEqual(event["kind"], 30024)
+        self.assertIsInstance(event["created_at"], int)
+        self.assertGreater(event["created_at"], 0)
+
+        self.assertIn(["d", "iyou-clar-registry"], event["tags"])
+        self.assertIn(
+            ["title", f"CLAR Curated Registry — {self.user.username}"],
+            event["tags"],
+        )
+        self.assertIn(["client", "iyou_clar"], event["tags"])
+
+        # Creator tags in priority order
+        creator_tags = [t for t in event["tags"] if t[0] == "creator"]
+        self.assertEqual(len(creator_tags), 2)
+        self.assertEqual(
+            creator_tags[0],
+            ["creator", str(self.c1.id), self.c1.slug_or_handle, self.c1.canonical_name, "1"],
+        )
+        self.assertEqual(
+            creator_tags[1],
+            ["creator", str(self.c2.id), self.c2.slug_or_handle, self.c2.canonical_name, "2"],
+        )
+
+        # Topic tags
+        t_tags = [t[1] for t in event["tags"] if t[0] == "t"]
+        self.assertIn("music", t_tags)
+        self.assertIn("synthesizer", t_tags)
+
+        # Content is JSON list of entries
+        content = json.loads(event["content"])
+        self.assertIsInstance(content, list)
+        self.assertEqual(len(content), 2)
+        top = content[0]
+        self.assertEqual(top["id"], str(self.c1.id))
+        self.assertEqual(top["canonical_name"], "Dev Lemons")
+        self.assertEqual(top["pillar"], "MUSIC")
+        self.assertEqual(top["lifecycle_status"], "ACTIVE")
+        self.assertIn("manifest_url", top)
+        self.assertEqual(len(top["links"]), 1)
+
+    def test_get_nostr_payload_endpoint_auth_gate(self):
+        # 1. Anonymous request -> 401
+        resp = self.client.get(reverse("core:api_nostr_curation_payload"))
+        self.assertEqual(resp.status_code, 401)
+
+        # 2. Authenticated -> 200
+        self.client.force_login(self.user)
+        CuratorVote.objects.create(user=self.user, creator=self.c1, priority=1)
+
+        resp = self.client.get(reverse("core:api_nostr_curation_payload"))
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertTrue(data["valid"])
+        self.assertEqual(data["event"]["kind"], 30024)
+        self.assertIn("relays", data)
+        self.assertIn("wss://relay.iyou.me", data["relays"])
+
+    @unittest.mock.patch("apps.core.views.fetch_curator_nostr_list")
+    def test_import_nostr_preview_mode(self, mock_fetch):
+        self.client.force_login(self.user)
+        pubkey_hex = "a" * 64
+        mock_fetch.return_value = {
+            "event_id": "test_event_123",
+            "curator_pubkey": pubkey_hex,
+            "kind": 30024,
+            "event_created_at": 1700000000,
+            "matched_creators": [
+                {
+                    "id": str(self.c1.id),
+                    "handle": self.c1.slug_or_handle,
+                    "canonical_name": self.c1.canonical_name,
+                    "avatar_url": self.c1.avatar_url,
+                    "avatar_blossom_hash": "",
+                    "pillar": "MUSIC",
+                    "lifecycle_status": "ACTIVE",
+                    "is_verified": False,
+                    "creator": self.c1,
+                }
+            ],
+            "unmatched_entries": [
+                {
+                    "handle": "unknown_artist",
+                    "canonical_name": "Unknown",
+                    "urls": [],
+                    "pillar": None,
+                }
+            ],
+        }
+
+        url = reverse("core:import_nostr_registry")
+        resp = self.client.post(
+            url,
+            data=json.dumps({"npub_or_hex": pubkey_hex, "mode": "preview"}),
+            content_type="application/json",
+        )
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertTrue(data["valid"])
+        self.assertEqual(data["curator_pubkey"], pubkey_hex)
+        self.assertEqual(len(data["matched"]), 1)
+        self.assertEqual(data["matched"][0]["canonical_name"], "Dev Lemons")
+        self.assertEqual(len(data["unmatched"]), 1)
+
+    @unittest.mock.patch("apps.core.views.fetch_curator_nostr_list")
+    def test_import_nostr_commit_mode_idempotent_and_preserves_number_one(self, mock_fetch):
+        self.client.force_login(self.user)
+        pubkey_hex = "b" * 64
+
+        # Existing #1 pick
+        existing_vote = CuratorVote.objects.create(
+            user=self.user, creator=self.c1, priority=1
+        )
+
+        mock_fetch.return_value = {
+            "event_id": "test_event_456",
+            "curator_pubkey": pubkey_hex,
+            "kind": 30024,
+            "event_created_at": 1700000000,
+            "matched_creators": [
+                {
+                    "id": str(self.c1.id),
+                    "handle": self.c1.slug_or_handle,
+                    "canonical_name": self.c1.canonical_name,
+                    "creator": self.c1,
+                },
+                {
+                    "id": str(self.c2.id),
+                    "handle": self.c2.slug_or_handle,
+                    "canonical_name": self.c2.canonical_name,
+                    "creator": self.c2,
+                },
+                {
+                    "id": str(self.c3.id),
+                    "handle": self.c3.slug_or_handle,
+                    "canonical_name": self.c3.canonical_name,
+                    "creator": self.c3,
+                },
+            ],
+            "unmatched_entries": [],
+        }
+
+        url = reverse("core:import_nostr_registry")
+
+        # 1st commit: c1 is already in registry; c2 and c3 should be added
+        resp = self.client.post(
+            url,
+            data=json.dumps({"npub_or_hex": pubkey_hex, "mode": "commit"}),
+            content_type="application/json",
+        )
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertTrue(data["valid"])
+        self.assertEqual(data["added_count"], 2)
+        self.assertEqual(data["already_in_registry"], 1)
+
+        # Verify priority ordering
+        existing_vote.refresh_from_db()
+        self.assertEqual(existing_vote.priority, 1)  # #1 pick preserved!
+
+        vote_c2 = CuratorVote.objects.get(user=self.user, creator=self.c2)
+        vote_c3 = CuratorVote.objects.get(user=self.user, creator=self.c3)
+        self.assertEqual(vote_c2.priority, 2)
+        self.assertEqual(vote_c3.priority, 3)
+
+        # 2nd commit: should be completely idempotent
+        resp2 = self.client.post(
+            url,
+            data=json.dumps({"npub_or_hex": pubkey_hex, "mode": "commit"}),
+            content_type="application/json",
+        )
+        self.assertEqual(resp2.status_code, 200)
+        data2 = resp2.json()
+        self.assertEqual(data2["added_count"], 0)
+        self.assertEqual(data2["already_in_registry"], 3)
+
+        # Verify #1 pick is still 1
+        existing_vote.refresh_from_db()
+        self.assertEqual(existing_vote.priority, 1)
+
+    def test_import_nostr_invalid_npub_or_empty(self):
+        self.client.force_login(self.user)
+        url = reverse("core:import_nostr_registry")
+
+        # Empty
+        resp = self.client.post(
+            url, data=json.dumps({"npub_or_hex": ""}), content_type="application/json"
+        )
+        self.assertEqual(resp.status_code, 400)
+
+        # Invalid format
+        resp2 = self.client.post(
+            url,
+            data=json.dumps({"npub_or_hex": "not_a_valid_key"}),
+            content_type="application/json",
+        )
+        self.assertEqual(resp2.status_code, 400)
+
+    @unittest.mock.patch("apps.core.views.fetch_curator_nostr_list")
+    def test_import_nostr_no_event_found_returns_404(self, mock_fetch):
+        self.client.force_login(self.user)
+        mock_fetch.return_value = None
+
+        url = reverse("core:import_nostr_registry")
+        resp = self.client.post(
+            url,
+            data=json.dumps({"npub_or_hex": "c" * 64, "mode": "preview"}),
+            content_type="application/json",
+        )
+        self.assertEqual(resp.status_code, 404)
+        self.assertFalse(resp.json()["valid"])
+
+
 
 
 

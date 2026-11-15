@@ -51,6 +51,12 @@ HEAR_BASE_URL = env.str(
 MUSE_BASE_URL = env.str("MUSE_BASE_URL", default="https://muse.iyou.me")
 LIFE_BASE_URL = env.str("LIFE_BASE_URL", default="https://life.iyou.me")
 
+# Nostr Relays for Kind 30024 Publication and Querying
+NOSTR_RELAYS = env.list(
+    "NOSTR_RELAYS",
+    default=["wss://relay.iyou.me", "ws://127.0.0.1:9003"],
+)
+
 # Smart Creator Scout (Grounded LLM Extractor)
 SCOUT_LLM_BASE_URL = env.str("SCOUT_LLM_BASE_URL", default="")
 SCOUT_LLM_API_KEY = env.str("SCOUT_LLM_API_KEY", default="")

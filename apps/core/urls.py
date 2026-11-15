@@ -36,6 +36,16 @@ urlpatterns = [
         name="verify_creator_backlink",
     ),
     path("export/", views.ExportRegistryView.as_view(), name="export_registry"),
+    path(
+        "api/v1/registry/nostr-payload/",
+        views.NostrCurationPayloadView.as_view(),
+        name="api_nostr_curation_payload",
+    ),
+    path(
+        "registry/import-nostr/",
+        views.ImportNostrRegistryView.as_view(),
+        name="import_nostr_registry",
+    ),
     # Public Curator Rosters (Milestone 6B)
     path(
         "@<str:handle>/",

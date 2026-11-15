@@ -120,6 +120,11 @@ class Creator(models.Model):
         ).distinct()
 
     @property
+    def canonical_name(self):
+        """Returns creator's canonical name."""
+        return self.name
+
+    @property
     def slug_or_handle(self):
         """Returns clean handle without leading @, or slugified name."""
         from django.utils.text import slugify

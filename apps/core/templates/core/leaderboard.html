@@ -61,6 +61,18 @@
                   title="Copy shareable link to your public curator roster">
             <span>🔗 Copy Public Roster Link</span>
           </button>
+          <button id="publishNostrBtn"
+                  type="button"
+                  class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border border-purple-500/40 bg-purple-600 hover:bg-purple-700 text-white text-xs font-mono font-medium transition-colors cursor-pointer shadow-sm"
+                  title="Sign via Enclave & broadcast Kind 30024 event to Nostr relays">
+            <span>📡 Publish to Nostr</span>
+          </button>
+          <button id="toggleImportBtn"
+                  type="button"
+                  class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border border-emerald-500/40 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-mono font-medium transition-colors cursor-pointer shadow-sm"
+                  title="Import curator roster from Nostr Kind 30024 event">
+            <span>📥 Import Curator npub</span>
+          </button>
         {% endif %}
       </div>
 
@@ -85,6 +97,49 @@
       </div>
     </div>
   </div>
+
+  {% if active_view == "registry" and is_authenticated %}
+  <!-- Live Nostr Broadcast Status Pill -->
+  <div id="nostrPublishStatus" class="mb-4 empty:hidden"></div>
+
+  <!-- Collapsible Inbound Nostr Curator Import Drawer -->
+  <div id="importNostrDrawer" class="hidden mb-6 rounded-lg border border-emerald-300 dark:border-emerald-800/80 bg-white dark:bg-slate-900/90 shadow-md p-4 sm:p-5 font-mono text-xs space-y-4">
+    <div class="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-2">
+      <div class="flex items-center gap-2">
+        <span class="text-emerald-600 dark:text-emerald-400 font-bold text-sm">📥 Inbound Curator npub Roster Import</span>
+        <span class="text-[10px] px-2 py-0.5 rounded bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800 uppercase font-semibold">Kind 30024</span>
+      </div>
+      <button id="btnCloseImportDrawer" type="button" class="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 font-bold text-sm cursor-pointer" title="Close drawer">✕</button>
+    </div>
+
+    <div class="space-y-2">
+      <label for="nostrImportInput" class="block text-slate-700 dark:text-slate-300 text-xs font-medium">
+        Enter Curator Nostr Public Key (<code class="text-emerald-600 dark:text-emerald-400">npub1...</code> or 64-char Hex):
+      </label>
+      <div class="flex items-center gap-2">
+        <input
+          id="nostrImportInput"
+          type="text"
+          placeholder="npub1... or 64-char hex pubkey"
+          class="flex-1 px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder-slate-400 text-xs font-mono focus:outline-none focus:ring-1 focus:ring-emerald-500"
+        />
+        <button
+          id="btnPreviewImport"
+          type="button"
+          class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs transition shadow-sm cursor-pointer whitespace-nowrap"
+        >
+          🔍 Preview List
+        </button>
+      </div>
+      <p class="text-[11px] text-slate-500 dark:text-slate-400">
+        Queries configured Nostr relays for replaceable Kind 30024 curation lists and resolves creator handles against the local CLAR ledger.
+      </p>
+    </div>
+
+    <!-- Preview Target Container -->
+    <div id="importPreviewContainer" class="hidden"></div>
+  </div>
+  {% endif %}
 
   <!-- Leaderboard Table Container -->
   <div class="overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/40 shadow-sm">
@@ -1159,4 +1214,5 @@
     };
   })();
 </script>
+<script src="{% static 'js/nostr_registry.js' %}"></script>
 {% endblock %}
