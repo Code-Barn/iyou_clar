@@ -65,7 +65,13 @@ Public read-only search and autocomplete endpoint with CORS enabled (`Access-Con
 }
 ```
 
-### 2. Canonical Creator Manifest (`GET /api/v1/creators/by-handle/@<handle>/manifest.json`)
+### 2. Global NIP-05 Identity Resolution (`GET /.well-known/nostr.json`)
+Resolves claimed Nostr creators via `<handle>@clar.iyou.me` per the Nostr NIP-05 standard.
+
+#### Query Parameters
+- `?name=<handle>`: Filter to specific creator handle (returns empty object if unmatched).
+
+### 3. Canonical Creator Manifest (`GET /api/v1/creators/by-handle/@<handle>/manifest.json`)
 Fetches full `OMNI-CREATOR-SPEC-V1` manifest including lineage, affiliations, full platforms array, taxonomy consensus tags, and cryptographic verification posture.
 
 ---

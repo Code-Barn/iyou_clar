@@ -30,6 +30,11 @@ urlpatterns = [
         views.CreatorLineageUpdateView.as_view(),
         name="creator_lineage_update",
     ),
+    path(
+        "creator/<uuid:creator_id>/verify-backlink/",
+        views.VerifyBacklinkView.as_view(),
+        name="verify_creator_backlink",
+    ),
     path("export/", views.ExportRegistryView.as_view(), name="export_registry"),
     # Public Curator Rosters (Milestone 6B)
     path(
@@ -80,6 +85,12 @@ urlpatterns = [
         "api/v1/scout/commit/",
         views.ScoutCommitView.as_view(),
         name="scout_commit",
+    ),
+    # NIP-05 Identity Resolution
+    path(
+        ".well-known/nostr.json",
+        views.Nip05WellKnownView.as_view(),
+        name="nip05_well_known",
     ),
     # PWA Endpoints
     path("manifest.json", views.pwa_manifest_view, name="pwa_manifest"),

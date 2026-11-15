@@ -401,12 +401,20 @@
                           <span class="text-slate-400 dark:text-slate-500 text-[10px] truncate max-w-[150px]">{{ link.handle_display|default:link.url }}</span>
                         </div>
                       </div>
-                      <div class="flex items-center gap-1">
+                      <div class="flex items-center gap-1 flex-wrap">
                         {% if link.is_primary %}
                           <span class="text-[9px] px-1 py-0.5 rounded bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-400 uppercase font-semibold">Primary</span>
                         {% endif %}
                         {% if link.is_verified %}
-                          <span class="text-[9px] px-1 py-0.5 rounded bg-sky-100 text-sky-800 dark:bg-sky-500/20 dark:text-sky-400 uppercase font-semibold">Verified</span>
+                          <span class="text-[9px] px-1 py-0.5 rounded bg-sky-100 text-sky-800 dark:bg-sky-500/20 dark:text-sky-400 font-semibold">[ ✓ Domain Attested ]</span>
+                        {% elif request.user.is_staff or user.is_staff or c.is_claimed_owner %}
+                          <button type="button"
+                                  class="verify-backlink-btn text-[9px] px-1.5 py-0.5 rounded bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:hover:bg-emerald-900/60 border border-emerald-300 dark:border-emerald-700 text-emerald-700 dark:text-emerald-300 font-mono transition cursor-pointer"
+                                  data-creator-id="{{ c.id }}"
+                                  data-link-id="{{ link.id }}"
+                                  onclick="verifyBacklink(event, '{{ c.id }}', '{{ link.id }}', this)">
+                            [ ⚡ Verify Backlink ]
+                          </button>
                         {% endif %}
                       </div>
                     </a>
@@ -1112,6 +1120,43 @@
         }
       });
     });
+
+    /* ---- Backlink Verification AJAX ---- */
+    window.verifyBacklink = function(e, cid, linkId, btn) {
+      if (e) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+      var origText = btn.innerHTML;
+      btn.disabled = true;
+      btn.innerHTML = '<span class="animate-pulse">Checking...</span>';
+
+      fetch("/creator/" + cid + "/verify-backlink/", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-CSRFToken": csrfToken
+        },
+        body: JSON.stringify({ link_id: linkId })
+      })
+      .then(function(r) { return r.json().then(function(data) { return { status: r.status, data: data }; }); })
+      .then(function(res) {
+        if (res.status === 200 && res.data.verified) {
+          btn.outerHTML = '<span class="text-[9px] px-1 py-0.5 rounded bg-sky-100 text-sky-800 dark:bg-sky-500/20 dark:text-sky-400 font-semibold">[ \u2713 Domain Attested ]</span>';
+          showToast("\u25cf domain verified via " + res.data.method);
+        } else {
+          btn.disabled = false;
+          var err = (res.data && res.data.error) ? res.data.error : "Failed";
+          btn.innerHTML = '<span class="text-rose-500">\u2715 ' + err + '</span>';
+          setTimeout(function() { btn.innerHTML = origText; }, 4000);
+        }
+      })
+      .catch(function() {
+        btn.disabled = false;
+        btn.innerHTML = '<span class="text-rose-500">\u2715 Network error</span>';
+        setTimeout(function() { btn.innerHTML = origText; }, 4000);
+      });
+    };
   })();
 </script>
 {% endblock %}

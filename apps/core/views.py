@@ -24,6 +24,7 @@ from django.db.models import (
 from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404
 from django.urls import reverse
+from django.utils.text import slugify
 from django.views import View
 from django.views.generic import FormView, TemplateView
 
@@ -45,7 +46,6 @@ from .models import (
     SubjectCategory,
     SubjectTag,
 )
-from .nostr import decode_npub
 from .scout import scout_creator_candidate
 from .scraper import verify_token_in_profile
 
@@ -249,6 +249,7 @@ class LeaderboardView(TemplateView):
 
             social_links_data = [
                 {
+                    "id": link.id,
                     "platform__label": link.platform.label,
                     "platform__slug": link.platform.slug,
                     "platform__icon_slug": link.platform.icon_slug,
@@ -290,9 +291,23 @@ class LeaderboardView(TemplateView):
                 for cat in c.categories.values("label", "slug")
             )
 
+            is_claimed_owner = False
+            req_user = getattr(self.request, "user", None)
+            if req_user and req_user.is_authenticated and c.claimed_by_did:
+                user_ids = {
+                    req_user.username,
+                    getattr(req_user, "did", None),
+                    f"nostr:{req_user.username}",
+                }
+                if c.claimed_by_did in user_ids or any(
+                    c.claimed_by_did.endswith(u) for u in user_ids if u
+                ):
+                    is_claimed_owner = True
+
             creators_context.append({
                 "id": c.pk,
                 "name": c.name,
+                "is_claimed_owner": is_claimed_owner,
                 "slug_or_handle": c.slug_or_handle,
                 "has_video_links": has_video,
                 "has_audio_links": has_audio,
@@ -1092,6 +1107,7 @@ class CuratorPublicRosterView(TemplateView):
 
             social_links_data = [
                 {
+                    "id": link.id,
                     "platform__label": link.platform.label,
                     "platform__slug": link.platform.slug,
                     "platform__icon_slug": link.platform.icon_slug,
@@ -1125,9 +1141,23 @@ class CuratorPublicRosterView(TemplateView):
                 any(kw in s for kw in art_keywords) for s in tag_slugs_and_labels
             )
 
+            is_claimed_owner = False
+            req_user = getattr(self.request, "user", None)
+            if req_user and req_user.is_authenticated and c.claimed_by_did:
+                user_ids = {
+                    req_user.username,
+                    getattr(req_user, "did", None),
+                    f"nostr:{req_user.username}",
+                }
+                if c.claimed_by_did in user_ids or any(
+                    c.claimed_by_did.endswith(u) for u in user_ids if u
+                ):
+                    is_claimed_owner = True
+
             creators_list.append({
                 "id": c.id,
                 "name": c.name,
+                "is_claimed_owner": is_claimed_owner,
                 "entity_kind": c.entity_kind,
                 "entity_kind_display": c.get_entity_kind_display(),
                 "lifecycle_status": c.lifecycle_status,
@@ -1252,18 +1282,11 @@ def build_creator_manifest_payload(creator, request=None):
     if not derived_handle.startswith("@"):
         derived_handle = f"@{derived_handle}"
 
-    nostr_pubkey = None
-    did = creator.claimed_by_did
-    if did:
-        if did.startswith("nostr:"):
-            nostr_pubkey = did.removeprefix("nostr:")
-        elif did.startswith("npub1"):
-            try:
-                nostr_pubkey = decode_npub(did)
-            except Exception:
-                nostr_pubkey = None
-        elif len(did) == 64 and all(c in "0123456789abcdefABCDEF" for c in did):
-            nostr_pubkey = did.lower()
+    from .verifier import get_creator_nostr_pubkey
+
+    nostr_pubkey = get_creator_nostr_pubkey(creator)
+    clean_handle = creator.slug_or_handle.lstrip("@").strip().lower()
+    nip05 = f"{clean_handle}@clar.iyou.me" if (nostr_pubkey and creator.is_verified) else None
 
     pillar_tag = creator.tags.filter(tier="PILLAR").first()
     subgenre_tag = creator.tags.filter(tier="SUBGENRE").first()
@@ -1321,6 +1344,7 @@ def build_creator_manifest_payload(creator, request=None):
         "version": "1.0.0",
         "entity_kind": creator.entity_kind,
         "lifecycle_status": creator.lifecycle_status,
+        "nip05": nip05,
         "lineage": lineage_data,
         "creator": {
             "id": str(creator.id),
@@ -1331,6 +1355,7 @@ def build_creator_manifest_payload(creator, request=None):
             "lineage": lineage_data,
             "did": creator.claimed_by_did,
             "nostr_pubkey": nostr_pubkey,
+            "nip05": nip05,
             "is_verified": creator.is_verified,
             "avatar": {
                 "blossom_sha256": creator.avatar_blossom_hash or "",
@@ -1597,6 +1622,133 @@ class CreatorSearchApiView(View):
         })
         response["Access-Control-Allow-Origin"] = "*"
         return response
+
+
+class Nip05WellKnownView(View):
+    """Global NIP-05 resolution endpoint (GET /.well-known/nostr.json)."""
+
+    def options(self, request, *args, **kwargs):
+        response = HttpResponse(status=204)
+        response["Access-Control-Allow-Origin"] = "*"
+        response["Access-Control-Allow-Methods"] = "GET, OPTIONS"
+        response["Access-Control-Allow-Headers"] = "Content-Type, Authorization"
+        return response
+
+    def get(self, request, *args, **kwargs):
+        from .verifier import get_creator_nostr_pubkey
+
+        name_param = request.GET.get("name", "").strip().lstrip("@").lower()
+
+        qs = Creator.objects.filter(is_verified=True).prefetch_related(
+            "social_links__platform"
+        )
+
+        names = {}
+        relays = {}
+        default_relays = ["wss://relay.iyou.me"]
+
+        for creator in qs:
+            pubkey = get_creator_nostr_pubkey(creator)
+            if not pubkey:
+                continue
+
+            slug_handle = creator.slug_or_handle.lstrip("@").strip().lower()
+            name_slug = slugify(creator.name).lower()
+            if (
+                slug_handle.startswith(("nostr:", "npub1", "did:"))
+                or (len(slug_handle) == 64 and all(c in "0123456789abcdef" for c in slug_handle))
+            ):
+                chosen_handle = name_slug
+            else:
+                chosen_handle = slug_handle or name_slug
+
+            valid_aliases = {
+                chosen_handle,
+                chosen_handle.replace("-", ""),
+                name_slug,
+                name_slug.replace("-", ""),
+            }
+            valid_aliases.discard("")
+
+            if name_param:
+                if name_param in valid_aliases:
+                    names[name_param] = pubkey
+                    relays[pubkey] = default_relays
+                    break
+            else:
+                for alias in (chosen_handle, chosen_handle.replace("-", "")):
+                    if alias and alias not in names:
+                        names[alias] = pubkey
+                relays[pubkey] = default_relays
+
+        response = JsonResponse({
+            "names": names,
+            "relays": relays,
+        })
+        response["Access-Control-Allow-Origin"] = "*"
+        return response
+
+
+class VerifyBacklinkView(View):
+    """Verifies a creator's website social link via rel='me' backlink or domain nostr.json proof."""
+
+    def post(self, request, creator_id):
+        creator = get_object_or_404(Creator, pk=creator_id)
+
+        if not request.user.is_authenticated:
+            return JsonResponse({"valid": False, "error": "Authentication required."}, status=401)
+
+        is_staff = request.user.is_staff
+        is_owner = False
+        if creator.claimed_by_did:
+            user_identities = {
+                request.user.username,
+                getattr(request.user, "did", None),
+                f"nostr:{request.user.username}",
+            }
+            if creator.claimed_by_did in user_identities or any(
+                creator.claimed_by_did and creator.claimed_by_did.endswith(u)
+                for u in user_identities
+                if u
+            ):
+                is_owner = True
+
+        if not (is_staff or is_owner):
+            return JsonResponse(
+                {"valid": False, "error": "Unauthorized: Staff or verified owner required."},
+                status=403,
+            )
+
+        link_id = None
+        if request.content_type == "application/json":
+            try:
+                body = json.loads(request.body)
+                link_id = body.get("link_id")
+            except Exception:
+                pass
+        if not link_id:
+            link_id = request.POST.get("link_id")
+
+        if not link_id:
+            return JsonResponse(
+                {"valid": False, "error": "Missing link_id parameter."},
+                status=400,
+            )
+
+        social_link = creator.social_links.filter(pk=link_id).first()
+        if not social_link:
+            return JsonResponse(
+                {"valid": False, "error": "SocialLink not found for this creator."},
+                status=404,
+            )
+
+        from .verifier import verify_creator_website_backlink
+
+        result = verify_creator_website_backlink(creator, social_link)
+        if result.get("verified"):
+            return JsonResponse(result, status=200)
+        else:
+            return JsonResponse(result, status=422)
 
 
 class ScoutPreviewView(View):

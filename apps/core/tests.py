@@ -3187,6 +3187,291 @@ class CreatorSearchApiTest(TestCase):
         self.assertIn("OPTIONS", resp["Access-Control-Allow-Methods"])
 
 
+class Nip05AndBacklinkVerificationTest(TestCase):
+    def setUp(self):
+        self.custom_platform, _ = SocialPlatform.objects.get_or_create(
+            slug="custom_web",
+            defaults={"label": "Custom Web", "icon_slug": "web", "order_rank": 99},
+        )
+        self.nostr_platform, _ = SocialPlatform.objects.get_or_create(
+            slug="nostr",
+            defaults={"label": "Nostr", "icon_slug": "nos", "order_rank": 95},
+        )
+
+        self.dev_pubkey = "3bf0c63fcb93463407af97b5e0903dcc3cedb50a4d429cb7381d30528f374f3c"
+        self.jack_pubkey = "7b13e9a062dc4db29426382902f5a6b100000000000000000000000000000000"
+
+        # 1. Dev Lemons - Verified with nostr: DID
+        self.dev = Creator.objects.create(
+            name="Dev Lemons",
+            is_verified=True,
+            claimed_by_did=f"nostr:{self.dev_pubkey}",
+        )
+        SocialLink.objects.create(
+            creator=self.dev,
+            platform=self.custom_platform,
+            url="https://devlemons.org",
+            handle_display="@devlemons",
+            is_primary=True,
+        )
+
+        # 2. Jack Mallers - Verified with did:key + verified Nostr SocialLink
+        self.jack = Creator.objects.create(
+            name="Jack Mallers",
+            is_verified=True,
+            claimed_by_did="did:key:z6MkhaXgBZDvotDkL5257faiz45748hfK488484hf848",
+        )
+        SocialLink.objects.create(
+            creator=self.jack,
+            platform=self.nostr_platform,
+            url=f"nostr:{self.jack_pubkey}",
+            handle_display=f"nostr:{self.jack_pubkey}",
+            is_verified=True,
+            is_primary=True,
+        )
+
+        # 3. Unverified Creator - nostr: DID but is_verified=False
+        self.unverified = Creator.objects.create(
+            name="Unverified Creator",
+            is_verified=False,
+            claimed_by_did="nostr:1111111111111111111111111111111111111111111111111111111111111111",
+        )
+
+        # 4. DidKey Only - is_verified=True but no Nostr link/key
+        self.did_only = Creator.objects.create(
+            name="DidKey Only",
+            is_verified=True,
+            claimed_by_did="did:key:z6Mkk7yqnGF3YwTrLpqqW6LsV55S13uqzThpdBNGuCviMWJh",
+        )
+
+    def test_nip05_endpoint_all_verified_creators(self):
+        resp = self.client.get("/.well-known/nostr.json")
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp["Access-Control-Allow-Origin"], "*")
+        data = resp.json()
+
+        self.assertIn("names", data)
+        self.assertIn("relays", data)
+        names = data["names"]
+
+        # Dev Lemons & Jack Mallers must resolve
+        self.assertEqual(names.get("devlemons"), self.dev_pubkey)
+        self.assertEqual(names.get("jackmallers"), self.jack_pubkey)
+
+        # Unverified and DidKey Only must be excluded
+        self.assertNotIn("unverifiedcreator", names)
+        self.assertNotIn("didkeyonly", names)
+
+        # Relays must map pubkeys to default relay
+        self.assertEqual(data["relays"].get(self.dev_pubkey), ["wss://relay.iyou.me"])
+        self.assertEqual(data["relays"].get(self.jack_pubkey), ["wss://relay.iyou.me"])
+
+    def test_nip05_name_filtering(self):
+        resp = self.client.get("/.well-known/nostr.json?name=devlemons")
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertEqual(data["names"], {"devlemons": self.dev_pubkey})
+        self.assertEqual(data["relays"], {self.dev_pubkey: ["wss://relay.iyou.me"]})
+
+        # Name with @
+        resp = self.client.get("/.well-known/nostr.json?name=@devlemons")
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertEqual(data["names"], {"devlemons": self.dev_pubkey})
+
+        # Unmatched returns 200 with empty maps per NIP-05 spec
+        resp = self.client.get("/.well-known/nostr.json?name=nonexistent")
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertEqual(data["names"], {})
+        self.assertEqual(data["relays"], {})
+
+    def test_nip05_cors_options(self):
+        resp = self.client.options("/.well-known/nostr.json")
+        self.assertEqual(resp.status_code, 204)
+        self.assertEqual(resp["Access-Control-Allow-Origin"], "*")
+        self.assertIn("GET", resp["Access-Control-Allow-Methods"])
+        self.assertIn("OPTIONS", resp["Access-Control-Allow-Methods"])
+
+    @unittest.mock.patch("apps.core.verifier.safe_fetch_url")
+    @unittest.mock.patch("apps.core.verifier.validate_public_url")
+    def test_verify_backlink_rel_me_success(self, mock_validate, mock_fetch):
+        from .verifier import verify_creator_website_backlink
+
+        mock_validate.return_value = "https://alice.example.com"
+        mock_fetch.return_value = (
+            "https://alice.example.com",
+            '<html><head><link rel="me" href="https://clar.iyou.me/@alice"></head></html>',
+            {},
+        )
+
+        alice = Creator.objects.create(name="Alice", is_verified=True)
+        link = SocialLink.objects.create(
+            creator=alice,
+            platform=self.custom_platform,
+            url="https://alice.example.com",
+            handle_display="@alice",
+            is_verified=False,
+            is_primary=False,
+        )
+
+        res = verify_creator_website_backlink(alice, link)
+        self.assertTrue(res["valid"])
+        self.assertTrue(res["verified"])
+        self.assertEqual(res["method"], "rel_me")
+
+        link.refresh_from_db()
+        self.assertTrue(link.is_verified)
+        self.assertTrue(link.is_primary)
+
+    @unittest.mock.patch("apps.core.verifier.safe_fetch_url")
+    @unittest.mock.patch("apps.core.verifier.validate_public_url")
+    def test_verify_backlink_nip05_domain_success(self, mock_validate, mock_fetch):
+        from .verifier import verify_creator_website_backlink
+
+        mock_validate.side_effect = lambda u: u
+
+        def fake_fetch(url, **kwargs):
+            if ".well-known/nostr.json" in url:
+                return (
+                    url,
+                    json.dumps({
+                        "names": {"bob": self.dev_pubkey}
+                    }),
+                    {},
+                )
+            return (url, "<html><body>Personal website without rel me</body></html>", {})
+
+        mock_fetch.side_effect = fake_fetch
+
+        bob = Creator.objects.create(
+            name="Bob",
+            is_verified=True,
+            claimed_by_did=f"nostr:{self.dev_pubkey}",
+        )
+        link = SocialLink.objects.create(
+            creator=bob,
+            platform=self.custom_platform,
+            url="https://bob.example.com",
+            handle_display="bob.example.com",
+            is_verified=False,
+            is_primary=False,
+        )
+
+        res = verify_creator_website_backlink(bob, link)
+        self.assertTrue(res["valid"])
+        self.assertTrue(res["verified"])
+        self.assertEqual(res["method"], "nip05_domain")
+
+        link.refresh_from_db()
+        self.assertTrue(link.is_verified)
+        self.assertTrue(link.is_primary)
+
+    @unittest.mock.patch("apps.core.verifier.safe_fetch_url")
+    @unittest.mock.patch("apps.core.verifier.validate_public_url")
+    def test_verify_backlink_missing_proof_fails(self, mock_validate, mock_fetch):
+        from .verifier import verify_creator_website_backlink
+
+        mock_validate.return_value = "https://charlie.example.com"
+        mock_fetch.return_value = (
+            "https://charlie.example.com",
+            "<html><body>No backlink here</body></html>",
+            {},
+        )
+
+        charlie = Creator.objects.create(name="Charlie")
+        link = SocialLink.objects.create(
+            creator=charlie,
+            platform=self.custom_platform,
+            url="https://charlie.example.com",
+            is_verified=False,
+        )
+
+        res = verify_creator_website_backlink(charlie, link)
+        self.assertFalse(res["verified"])
+        self.assertIn("error", res)
+
+        link.refresh_from_db()
+        self.assertFalse(link.is_verified)
+
+    def test_verify_backlink_ssrf_blocked(self):
+        from .verifier import verify_creator_website_backlink
+
+        attacker = Creator.objects.create(name="Attacker")
+        link = SocialLink.objects.create(
+            creator=attacker,
+            platform=self.custom_platform,
+            url="http://127.0.0.1:8000/internal",
+            is_verified=False,
+        )
+
+        res = verify_creator_website_backlink(attacker, link)
+        self.assertFalse(res["verified"])
+        self.assertIn("SSRF", res["error"])
+
+        link.refresh_from_db()
+        self.assertFalse(link.is_verified)
+
+    @unittest.mock.patch("apps.core.verifier.verify_creator_website_backlink")
+    def test_verify_backlink_view_permissions_and_responses(self, mock_verifier):
+        staff_user = UserModel.objects.create_user("staff-user", is_staff=True)
+        owner_user = UserModel.objects.create_user("owner-user", is_staff=False)
+        random_user = UserModel.objects.create_user("random-user", is_staff=False)
+
+        creator = Creator.objects.create(
+            name="Claimed Creator",
+            is_verified=True,
+            claimed_by_did=owner_user.username,
+        )
+        link = SocialLink.objects.create(
+            creator=creator,
+            platform=self.custom_platform,
+            url="https://claimed.example.com",
+        )
+
+        url = reverse("core:verify_creator_backlink", kwargs={"creator_id": creator.id})
+
+        # 1. Unauthenticated -> 401
+        resp = self.client.post(url, {"link_id": str(link.id)})
+        self.assertEqual(resp.status_code, 401)
+
+        # 2. Non-owner / non-staff -> 403
+        self.client.force_login(random_user)
+        resp = self.client.post(url, {"link_id": str(link.id)})
+        self.assertEqual(resp.status_code, 403)
+
+        # 3. Owner -> verified success -> 200
+        self.client.force_login(owner_user)
+        mock_verifier.return_value = {
+            "valid": True,
+            "verified": True,
+            "method": "rel_me",
+            "url": link.url,
+        }
+        resp = self.client.post(
+            url,
+            data=json.dumps({"link_id": str(link.id)}),
+            content_type="application/json",
+        )
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertTrue(data["verified"])
+        self.assertEqual(data["method"], "rel_me")
+
+        # 4. Staff -> verification fails -> 422
+        self.client.force_login(staff_user)
+        mock_verifier.return_value = {
+            "valid": False,
+            "verified": False,
+            "error": "No matching backlink found.",
+        }
+        resp = self.client.post(url, {"link_id": str(link.id)})
+        self.assertEqual(resp.status_code, 422)
+        data = resp.json()
+        self.assertFalse(data["verified"])
+
+
+
 
 
 

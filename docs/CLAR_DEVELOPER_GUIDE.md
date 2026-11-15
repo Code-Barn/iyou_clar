@@ -160,6 +160,7 @@ flowchart TD
 | `GET` | `/` | Anonymous | Leaderboard and Registry discovery views |
 | `GET` | `/@<handle>/` | Anonymous | Shareable public curator roster permalink by handle |
 | `GET` | `/u/<did>/` | Anonymous | Shareable public curator roster permalink by sovereign DID |
+| `GET` | `/.well-known/nostr.json` | Anonymous | Global NIP-05 creator identity resolution endpoint |
 | `GET` | `/api/v1/creators/search/` | Anonymous | Public Cross-Satellite Creator Search & Directory API (`?q=`, `?pillar=`, `?lifecycle=`, `?media=`, `?limit=`) |
 | `GET` | `/api/v1/creators/<id>/manifest.json` | Anonymous | Canonical Creator Manifest API (`OMNI-CREATOR-SPEC-V1`) |
 | `GET` | `/api/v1/creators/by-handle/@<handle>/manifest.json` | Anonymous | Canonical Creator Manifest API by handle |
@@ -171,6 +172,7 @@ flowchart TD
 | `POST` | `/creator/<uuid:creator_id>/claim/` | Authenticated | Generate challenge verification token for creator listing |
 | `POST` | `/creator/<uuid:creator_id>/claim/nostr/` | Authenticated | Cryptographic Nostr Schnorr claim verification |
 | `POST` | `/creator/<uuid:creator_id>/verify/` | Authenticated | Scraper-based bio token verification |
+| `POST` | `/creator/<uuid:creator_id>/verify-backlink/` | Authenticated / Owner | SSRF-safe rel='me' and domain nostr.json backlink verifier |
 | `POST` | `/creator/<uuid:creator_id>/lineage/` | Authenticated / Staff | Update entity kind, lifecycle status, successor and members |
 | `POST` | `/ingest/` | Anonymous | Submit new creator suggestion (pending review) |
 | `GET` | `/export/` | Authenticated | Export registry JSON |
