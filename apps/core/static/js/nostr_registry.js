@@ -98,6 +98,24 @@
         }
       }
 
+      // NIP-07 fallback: sign via browser window.nostr extension
+      if ((!signedEvent || !signedEvent.sig) && typeof window.nostr !== "undefined" && typeof window.nostr.signEvent === "function") {
+        btn.innerHTML = '<span>⚡ Signing via Nostr Extension (NIP-07)...</span>';
+        try {
+          const extResult = await Promise.race([
+            window.nostr.signEvent(unsignedEvent),
+            new Promise(function(_, reject) {
+              setTimeout(function() { reject(new Error("Nostr extension sign timeout")); }, 15000);
+            })
+          ]);
+          if (extResult && extResult.sig && extResult.id) {
+            signedEvent = extResult;
+          }
+        } catch (extErr) {
+          console.warn("window.nostr signing failed or rejected:", extErr);
+        }
+      }
+
       if (signedEvent && signedEvent.sig && signedEvent.id) {
         // Broadcast to relays
         btn.innerHTML = '<span>📡 Broadcasting...</span>';

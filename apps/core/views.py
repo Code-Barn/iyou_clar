@@ -932,26 +932,72 @@ class NostrClaimVerifyView(LoginRequiredMixin, View):
         pubkey = body.get("pubkey") or ""
         signature = body.get("signature") or ""
         challenge = body.get("challenge") or creator.verification_token
+        signed_event = body.get("signed_event")
 
-        if not pubkey or not signature or not challenge:
-            return JsonResponse(
-                {"valid": False, "error": "Missing pubkey, signature, or challenge token."},
-                status=400,
+        if signed_event and isinstance(signed_event, dict):
+            event_pubkey = signed_event.get("pubkey", "")
+            event_sig = signed_event.get("sig", "")
+            event_id = signed_event.get("id", "")
+            event_tags = signed_event.get("tags", [])
+            event_content = signed_event.get("content", "")
+
+            has_challenge = (
+                event_content == str(creator.verification_token)
+                or any(
+                    len(t) >= 2 and t[0] == "challenge" and t[1] == str(creator.verification_token)
+                    for t in event_tags
+                )
             )
+            if not has_challenge:
+                return JsonResponse(
+                    {
+                        "valid": False,
+                        "error": "Signed event does not contain the required challenge token.",
+                    },
+                    status=400,
+                )
 
-        if str(challenge) != str(creator.verification_token):
-            return JsonResponse(
-                {"valid": False, "error": "Invalid verification challenge token."},
-                status=400,
-            )
+            from .nostr import verify_schnorr
 
-        from .nostr import decode_npub, verify_nostr_claim_signature
+            try:
+                if not verify_schnorr(event_pubkey, event_sig, bytes.fromhex(event_id)):
+                    return JsonResponse(
+                        {
+                            "valid": False,
+                            "error": "Cryptographic Schnorr signature on event failed.",
+                        },
+                        status=400,
+                    )
+            except Exception as exc:
+                return JsonResponse(
+                    {"valid": False, "error": f"Invalid signature: {exc}"}, status=400
+                )
 
-        if not verify_nostr_claim_signature(pubkey, challenge, signature):
-            return JsonResponse(
-                {"valid": False, "error": "Cryptographic Schnorr signature verification failed."},
-                status=400,
-            )
+            pubkey = event_pubkey
+            signature = event_sig
+        else:
+            if not pubkey or not signature or not challenge:
+                return JsonResponse(
+                    {"valid": False, "error": "Missing pubkey, signature, or challenge token."},
+                    status=400,
+                )
+
+            if str(challenge) != str(creator.verification_token):
+                return JsonResponse(
+                    {"valid": False, "error": "Invalid verification challenge token."},
+                    status=400,
+                )
+
+            from .nostr import verify_nostr_claim_signature
+
+            if not verify_nostr_claim_signature(pubkey, challenge, signature):
+                return JsonResponse(
+                    {
+                        "valid": False,
+                        "error": "Cryptographic Schnorr signature verification failed.",
+                    },
+                    status=400,
+                )
 
         pubkey_hex = decode_npub(pubkey)
         did_identifier = f"nostr:{pubkey_hex}"
@@ -1783,6 +1829,113 @@ class PublicCuratorPageView(View):
 
         messages.success(request, success_msg)
         return redirect("core:public_curator_page", username=username)
+
+
+class CuratorsIndexView(TemplateView):
+    """Browsable directory of curators and their #1 picks."""
+
+    template_name = "core/curators_index.html"
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+
+        # Query all users who have at least one CuratorVote
+        curators_qs = list(
+            UserModel.objects.annotate(vote_count=Count("votes", distinct=True))
+            .filter(vote_count__gt=0)
+            .order_by("-vote_count", "username")
+        )
+
+        curator_ids = [u.id for u in curators_qs]
+        all_votes = (
+            CuratorVote.objects.filter(user_id__in=curator_ids)
+            .select_related("creator")
+            .prefetch_related(
+                "creator__tags",
+                "creator__categories",
+                "creator__social_links__platform",
+            )
+            .order_by(F("priority").asc(nulls_last=True), "created_at")
+        )
+
+        from collections import defaultdict
+
+        votes_by_user = defaultdict(list)
+        for v in all_votes:
+            votes_by_user[v.user_id].append(v)
+
+        curators_list = []
+        for user in curators_qs:
+            user_votes = votes_by_user.get(user.id, [])
+
+            # Identify #1 pick (priority=1, or top-ranked vote)
+            top_vote = next((v for v in user_votes if v.priority == 1), None)
+            if not top_vote and user_votes:
+                top_vote = user_votes[0]
+
+            top_creator_data = None
+            if top_vote:
+                tc = top_vote.creator
+                pillar_tag = next((t for t in tc.tags.all() if t.tier == "PILLAR"), None)
+                pillar_name = (
+                    (pillar_tag.label or pillar_tag.slug).upper()
+                    if pillar_tag
+                    else (tc.categories.first().label.upper() if tc.categories.exists() else None)
+                )
+                words = [w for w in tc.name.split() if w]
+                initials = (
+                    "".join(w[0] for w in words[:2]).upper()
+                    if words
+                    else (tc.name[:2].upper() if tc.name else "CL")
+                )
+
+                top_creator_data = {
+                    "id": tc.id,
+                    "name": tc.name,
+                    "slug_or_handle": tc.slug_or_handle,
+                    "avatar_url": tc.avatar_url,
+                    "avatar_blossom_hash": tc.avatar_blossom_hash,
+                    "initials": initials,
+                    "bio": tc.bio.strip() if tc.bio else "",
+                    "pillar": pillar_name,
+                    "is_verified": tc.is_verified,
+                    "priority": top_vote.priority,
+                }
+
+            # Derive curator npub if available
+            curator_npub = None
+            u_name = user.username
+            if u_name.startswith("npub1"):
+                curator_npub = u_name
+            elif u_name.startswith("nostr:"):
+                curator_npub = encode_npub(u_name.removeprefix("nostr:"))
+            elif len(u_name) == 64 and all(c in "0123456789abcdefABCDEF" for c in u_name):
+                curator_npub = encode_npub(u_name)
+            else:
+                for v in user_votes:
+                    if v.pubkey:
+                        curator_npub = encode_npub(v.pubkey)
+                        break
+
+            clean_handle = user.username.lstrip("@").strip()
+            curators_list.append({
+                "user": user,
+                "username": clean_handle,
+                "vote_count": user.vote_count,
+                "curator_npub": curator_npub,
+                "top_creator": top_creator_data,
+                "roster_url": f"/curator/@{clean_handle}/",
+            })
+
+        ctx["curators"] = curators_list
+        ctx["total_curators"] = len(curators_list)
+        ctx["active_view"] = "curators"
+        ctx["og_title"] = "CLAR Curators Directory — Sovereign Cultural Registrars"
+        ctx["og_description"] = (
+            "Discover sovereign curators, their ranked authorities, and their "
+            "#1 picks on the CLAR mesh."
+        )
+        return ctx
 
 
 def build_creator_manifest_payload(creator, request=None):

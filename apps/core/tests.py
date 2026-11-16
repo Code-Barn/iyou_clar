@@ -4206,6 +4206,125 @@ class PublicCuratorPageTests(TestCase):
         self.assertFalse(resp.json().get("valid"))
 
 
+class CuratorsIndexTests(TestCase):
+    def setUp(self):
+        self.curator1 = UserModel.objects.create_user(
+            username="top_curator", email="top@clar.local"
+        )
+        self.curator2 = UserModel.objects.create_user(
+            username="second_curator", email="second@clar.local"
+        )
+        self.inactive_user = UserModel.objects.create_user(
+            username="lurker_user", email="lurker@clar.local"
+        )
+
+        self.web_platform, _ = SocialPlatform.objects.get_or_create(
+            slug="web",
+            defaults={"label": "Website", "icon_slug": "web", "order_rank": 1},
+        )
+
+        self.c1 = Creator.objects.create(name="Master Musician", bio="Legendary artist")
+        SocialLink.objects.create(
+            creator=self.c1,
+            platform=self.web_platform,
+            url="https://mastermusician.com",
+            handle_display="@mastermusician",
+            is_primary=True,
+        )
+
+        self.c2 = Creator.objects.create(name="Second Act", bio="Great painter")
+        self.c3 = Creator.objects.create(name="Third Discovery", bio="Indie producer")
+
+        # curator1 votes for c1 (priority=1), c2 (priority=2) -> total 2 votes
+        CuratorVote.objects.create(user=self.curator1, creator=self.c1, priority=1)
+        CuratorVote.objects.create(user=self.curator1, creator=self.c2, priority=2)
+
+        # curator2 votes for c3 (priority=1) -> total 1 vote
+        CuratorVote.objects.create(user=self.curator2, creator=self.c3, priority=1)
+
+    def test_curators_index_renders_active_curators_and_top_picks(self):
+        url = reverse("core:curators_index")
+        resp = self.client.get(url)
+        self.assertEqual(resp.status_code, 200)
+        content = resp.content.decode("utf-8")
+
+        # Both active curators rendered
+        self.assertIn("@top_curator", content)
+        self.assertIn("@second_curator", content)
+
+        # Inactive user without votes is NOT rendered
+        self.assertNotIn("@lurker_user", content)
+
+        # #1 Pick highlight rendered
+        self.assertIn("Master Musician", content)
+        self.assertIn("Third Discovery", content)
+
+        # Links to public roster rendered
+        self.assertIn("/curator/@top_curator/", content)
+        self.assertIn("/curator/@second_curator/", content)
+
+    def test_claim_via_signed_nip07_event(self):
+        creator = Creator.objects.create(name="Unclaimed Artist")
+        claim_url = reverse("core:claim", kwargs={"creator_id": creator.id})
+        self.client.force_login(self.curator1)
+
+        # Request verification token
+        resp_token = self.client.post(claim_url)
+        self.assertEqual(resp_token.status_code, 200)
+        token = resp_token.json().get("verification_token")
+        self.assertTrue(token)
+
+        # Build and sign a claim event using real Schnorr signer
+        import hashlib
+
+        privkey_hex = "B7E151628AED2A6ABF7158809CF4F3C762E7160F38B4DA56A784D9045190CFEF"
+        from .nostr import sign_schnorr
+
+        event_dict = {
+            "kind": 27235,
+            "created_at": 1700000000,
+            "tags": [["challenge", token]],
+            "content": token,
+        }
+        event_str = json.dumps(
+            [
+                0,
+                "",
+                event_dict["created_at"],
+                event_dict["kind"],
+                event_dict["tags"],
+                event_dict["content"],
+            ],
+            separators=(",", ":"),
+            ensure_ascii=False,
+        )
+        event_id = hashlib.sha256(event_str.encode("utf-8")).hexdigest()
+        pubkey_hex, sig_hex = sign_schnorr(privkey_hex, bytes.fromhex(event_id))
+
+        signed_event = {
+            "id": event_id,
+            "pubkey": pubkey_hex,
+            "created_at": event_dict["created_at"],
+            "kind": event_dict["kind"],
+            "tags": event_dict["tags"],
+            "content": event_dict["content"],
+            "sig": sig_hex,
+        }
+
+        verify_url = reverse("core:claim_nostr", kwargs={"creator_id": creator.id})
+        resp_verify = self.client.post(
+            verify_url,
+            data=json.dumps({"signed_event": signed_event}),
+            content_type="application/json",
+        )
+        self.assertEqual(resp_verify.status_code, 200)
+        self.assertTrue(resp_verify.json().get("valid"))
+
+        creator.refresh_from_db()
+        self.assertTrue(creator.is_verified)
+        self.assertEqual(creator.claimed_by_did, f"nostr:{pubkey_hex}")
+
+
 
 
 

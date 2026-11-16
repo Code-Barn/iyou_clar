@@ -1,0 +1,156 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}CLAR — Curators Directory{% endblock %}
+
+{% block meta_og %}
+<meta property="og:site_name" content="CLAR — Curated Ledger of Authority &amp; Ranking" />
+<meta property="og:title" content="{{ og_title }}" />
+<meta property="og:description" content="{{ og_description }}" />
+<meta property="og:type" content="website" />
+<meta property="og:url" content="{{ request.build_absolute_uri }}" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content="{{ og_title }}" />
+<meta name="twitter:description" content="{{ og_description }}" />
+{% endblock %}
+
+{% block content %}
+<div class="space-y-6">
+
+  <!-- Directory Header Card -->
+  <div class="p-5 sm:p-6 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60 shadow-sm font-mono">
+    <div class="flex flex-wrap items-center justify-between gap-4">
+      <div class="flex items-center gap-3.5">
+        <div class="w-13 h-13 rounded-2xl border border-emerald-500/40 bg-emerald-50 dark:bg-emerald-950/40 flex items-center justify-center text-emerald-600 dark:text-emerald-400 font-black text-xl select-none shrink-0 shadow-inner">
+          👥
+        </div>
+        <div>
+          <div class="flex items-center gap-2 flex-wrap">
+            <h1 class="text-xl sm:text-2xl font-black tracking-tight text-slate-900 dark:text-white">
+              Sovereign Curators Directory
+            </h1>
+            <span class="text-[10px] px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-400 border border-emerald-300 dark:border-emerald-500/30 uppercase font-bold tracking-wide">
+              Mesh Registrars
+            </span>
+          </div>
+          <p class="text-xs text-slate-500 dark:text-slate-400 mt-1 font-sans leading-relaxed">
+            Discover community curators, inspect consensus rankings, and explore individual #1 picks across music, video, and visual arts.
+          </p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <span class="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300 text-xs font-mono font-bold">
+          {{ total_curators }} Curator{{ total_curators|pluralize }} Active
+        </span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Curators Grid -->
+  {% if curators %}
+  <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+    {% for c in curators %}
+    <div class="p-5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm hover:border-emerald-500/40 transition flex flex-col justify-between space-y-4 font-mono">
+      
+      <!-- Top Row: Curator Identity & Roster Jump Link -->
+      <div class="flex items-start justify-between gap-3">
+        <div class="flex items-center gap-3 min-w-0">
+          <div class="w-10 h-10 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center justify-center text-emerald-600 dark:text-emerald-400 font-bold text-sm shrink-0 select-none">
+            @
+          </div>
+          <div class="min-w-0 space-y-0.5">
+            <div class="flex items-center gap-2 flex-wrap">
+              <a href="{{ c.roster_url }}" class="text-base font-black text-slate-900 dark:text-white hover:text-emerald-600 dark:hover:text-emerald-400 transition truncate">
+                @{{ c.username }}
+              </a>
+              {% if c.curator_npub %}
+              <span class="inline-flex items-center gap-1 px-1.5 py-0.2 rounded bg-purple-50 dark:bg-purple-950/40 border border-purple-200 dark:border-purple-800/60 text-purple-700 dark:text-purple-300 text-[10px]" title="Nostr: {{ c.curator_npub }}">
+                <span>⚡</span>
+                <span>{{ c.curator_npub|slice:":8" }}...</span>
+              </span>
+              {% endif %}
+            </div>
+            <div class="text-xs text-slate-500 dark:text-slate-400">
+              <span class="font-bold text-slate-700 dark:text-slate-300">{{ c.vote_count }}</span> creator{{ c.vote_count|pluralize }} ranked
+            </div>
+          </div>
+        </div>
+
+        <a href="{{ c.roster_url }}"
+           class="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-emerald-500/30 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/30 dark:hover:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300 text-xs font-bold transition shrink-0">
+          <span>View Roster ↗</span>
+        </a>
+      </div>
+
+      <!-- #1 Pick Creator Sub-Card -->
+      {% if c.top_creator %}
+      <div class="p-3.5 rounded-xl border border-amber-500/30 bg-amber-50/40 dark:bg-amber-950/20 space-y-2">
+        <div class="flex items-center justify-between text-[11px]">
+          <span class="flex items-center gap-1.5 text-amber-700 dark:text-amber-400 font-bold uppercase tracking-wider text-[10px]">
+            <span>⭐</span>
+            <span>#1 Pick</span>
+          </span>
+          {% if c.top_creator.pillar %}
+          <span class="px-1.5 py-0.2 rounded bg-amber-500/10 text-amber-800 dark:text-amber-300 text-[9px] uppercase font-semibold">
+            {{ c.top_creator.pillar }}
+          </span>
+          {% endif %}
+        </div>
+
+        <div class="flex items-center gap-3">
+          {% if c.top_creator.avatar_url %}
+          <img src="{{ c.top_creator.avatar_url }}"
+               alt="{{ c.top_creator.name }}"
+               class="w-11 h-11 rounded-lg object-cover border border-amber-500/40 shrink-0 bg-slate-100 dark:bg-slate-800"
+               onerror="this.style.display='none'; if(this.nextElementSibling) this.nextElementSibling.classList.remove('hidden');" />
+          <div class="w-11 h-11 rounded-lg bg-amber-500/10 text-amber-600 dark:text-amber-400 font-bold flex items-center justify-center shrink-0 border border-amber-500/20 text-xs hidden">
+            {{ c.top_creator.initials }}
+          </div>
+          {% else %}
+          <div class="w-11 h-11 rounded-lg bg-amber-500/10 text-amber-600 dark:text-amber-400 font-bold flex items-center justify-center shrink-0 border border-amber-500/20 text-xs">
+            {{ c.top_creator.initials }}
+          </div>
+          {% endif %}
+
+          <div class="min-w-0 space-y-0.5">
+            <div class="flex items-center gap-1.5 truncate">
+              <span class="font-extrabold text-slate-900 dark:text-white text-xs truncate">
+                {{ c.top_creator.name }}
+              </span>
+              {% if c.top_creator.is_verified %}
+              <span class="text-[9px] px-1 py-0.2 rounded bg-sky-100 text-sky-800 dark:bg-sky-500/20 dark:text-sky-300 font-semibold" title="Attested Identity">✓</span>
+              {% endif %}
+            </div>
+            <div class="text-[11px] text-emerald-600 dark:text-emerald-400 truncate">
+              @{{ c.top_creator.slug_or_handle }}
+            </div>
+          </div>
+        </div>
+
+        {% if c.top_creator.bio %}
+        <p class="text-[11px] font-sans text-slate-600 dark:text-slate-300 line-clamp-1 leading-snug">
+          {{ c.top_creator.bio }}
+        </p>
+        {% endif %}
+      </div>
+      {% else %}
+      <div class="p-3 rounded-xl border border-dashed border-slate-200 dark:border-slate-800 text-center text-slate-400 text-xs">
+        No #1 pick designated
+      </div>
+      {% endif %}
+
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="p-12 text-center rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 font-mono text-xs text-slate-400 space-y-3">
+    <p>No curators have indexed creators yet.</p>
+    <a href="{% url 'core:leaderboard' %}" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold transition">
+      <span>🌐 Explore Global Leaderboard</span>
+    </a>
+  </div>
+  {% endif %}
+
+</div>
+{% endblock %}

@@ -941,13 +941,77 @@
           headers: { "X-CSRFToken": csrfToken }
         })
         .then(function(r) { return r.json(); })
-        .then(function(claimData) {
+        .then(async function(claimData) {
           if (!claimData.valid) {
             showToast("\u26a0 " + (claimData.error || "Claim unavailable"));
             return;
           }
           var challengeToken = claimData.verification_token;
 
+          var claimEvent = {
+            kind: 27235,
+            created_at: Math.floor(Date.now() / 1000),
+            tags: [["challenge", challengeToken]],
+            content: challengeToken
+          };
+
+          var signedClaim = null;
+
+          // 1. Attempt signing via window.bridgeClient (127.0.0.1:9001 desktop enclave)
+          if (window.bridgeClient && typeof window.bridgeClient.signEvent === "function") {
+            try {
+              signedClaim = await Promise.race([
+                window.bridgeClient.signEvent(claimEvent),
+                new Promise(function(_, reject) { setTimeout(function() { reject(new Error("Bridge timeout")); }, 5000); })
+              ]);
+            } catch (err) {
+              console.debug("Bridge client sign unavailable:", err);
+            }
+          }
+
+          // 2. NIP-07 fallback: sign via browser window.nostr extension
+          if ((!signedClaim || !signedClaim.sig) && typeof window.nostr !== "undefined" && typeof window.nostr.signEvent === "function") {
+            try {
+              showToast("⚡ Requesting signature via Nostr extension (NIP-07)...");
+              signedClaim = await window.nostr.signEvent(claimEvent);
+            } catch (err) {
+              console.warn("window.nostr signEvent failed or rejected:", err);
+            }
+          }
+
+          // 3. If signed via bridge or window.nostr, submit to backend
+          if (signedClaim && signedClaim.sig && signedClaim.pubkey) {
+            fetch("/creator/" + cid + "/claim/nostr/", {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                "X-CSRFToken": csrfToken
+              },
+              body: JSON.stringify({
+                signed_event: signedClaim,
+                pubkey: signedClaim.pubkey,
+                signature: signedClaim.sig,
+                challenge: challengeToken
+              })
+            })
+            .then(function(r) { return r.json(); })
+            .then(function(res) {
+              if (res.valid) {
+                showToast("\u25cf listing claimed via Nostr DID");
+                var container = btnEl.closest(".claim-badge-container");
+                if (container) {
+                  container.innerHTML = "<span class='inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-emerald-100 dark:bg-emerald-500/10 border border-emerald-300 dark:border-emerald-500/30 text-emerald-800 dark:text-emerald-400 text-xs'>" +
+                    "<span class='w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse'></span>" +
+                    "Attested DID: <span class='text-slate-900 dark:text-slate-200 font-semibold'>" + res.claimed_by + "</span></span>";
+                }
+              } else {
+                showToast("\u26a0 " + (res.error || "Nostr verification failed"));
+              }
+            });
+            return;
+          }
+
+          // 4. Fallback to manual prompt
           var privKeyPrompt = prompt("Enter your 32-byte Nostr Private Key Hex (or leave blank to request loopback daemon):");
           if (privKeyPrompt && privKeyPrompt.trim()) {
             fetch("/creator/" + cid + "/claim/nostr/", {
