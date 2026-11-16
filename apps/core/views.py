@@ -6,6 +6,7 @@ from urllib.parse import parse_qs, urlparse
 
 import requests
 from django.conf import settings
+from django.contrib import messages
 from django.contrib.auth import get_user_model
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.paginator import Paginator
@@ -22,7 +23,7 @@ from django.db.models import (
     Value,
 )
 from django.http import Http404, HttpResponse, JsonResponse
-from django.shortcuts import get_object_or_404
+from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils.text import slugify
 from django.views import View
@@ -47,6 +48,7 @@ from .models import (
     SubjectCategory,
     SubjectTag,
 )
+from .nostr import encode_npub
 from .nostr_curation import (
     build_unsigned_curation_event,
     decode_npub,
@@ -1494,6 +1496,293 @@ class CuratorPublicRosterView(TemplateView):
         else:
             ctx["all_creators_options"] = []
         return ctx
+
+
+class PublicCuratorPageView(View):
+    """Public shareable curator roster page with #1 Pick spotlight and one-click import."""
+
+    def get(self, request, username, *args, **kwargs):
+        clean_username = username.lstrip("@").strip()
+        curator_user = (
+            UserModel.objects.filter(
+                Q(username__iexact=clean_username)
+                | Q(username__iexact=f"@{clean_username}")
+                | Q(username__iexact=f"did:key:{clean_username}")
+                | Q(username__iexact=f"nostr:{clean_username}")
+            ).first()
+        )
+        if not curator_user:
+            raise Http404(f"Curator @{clean_username} not found.")
+
+        pillar_slug = request.GET.get("pillar")
+        tag_slug = request.GET.get("tag")
+
+        votes_qs = (
+            CuratorVote.objects.filter(user=curator_user)
+            .select_related("creator__successor_to")
+            .prefetch_related(
+                "creator__tags",
+                "creator__categories",
+                "creator__social_links__platform",
+                "creator__successors",
+                "creator__members",
+                "creator__ensembles",
+            )
+        )
+
+        if pillar_slug:
+            votes_qs = votes_qs.filter(
+                creator__tags__slug=pillar_slug, creator__tags__tier="PILLAR"
+            )
+        elif tag_slug:
+            votes_qs = votes_qs.filter(creator__tags__slug=tag_slug)
+
+        votes = list(
+            votes_qs.order_by(
+                F("priority").asc(nulls_last=True),
+                "created_at",
+            )
+        )
+
+        total_rated = len(votes)
+
+        # Determine curator npub if available
+        curator_npub = None
+        u_name = curator_user.username
+        if u_name.startswith("npub1"):
+            curator_npub = u_name
+        elif u_name.startswith("nostr:"):
+            curator_npub = encode_npub(u_name.removeprefix("nostr:"))
+        elif len(u_name) == 64 and all(c in "0123456789abcdefABCDEF" for c in u_name):
+            curator_npub = encode_npub(u_name)
+        else:
+            for v in votes:
+                if v.pubkey:
+                    curator_npub = encode_npub(v.pubkey)
+                    break
+
+        video_slugs = {"youtube", "odysee", "rumble", "blossom_mirror", "blossom"}
+        audio_slugs = {
+            "bandcamp",
+            "spotify",
+            "soundcloud",
+            "apple_music",
+            "rss_feed",
+            "blossom_mirror",
+            "blossom",
+        }
+        audio_keywords = ("music", "podcast")
+        art_keywords = ("visual", "art", "photography", "dance")
+
+        creators_list = []
+        for idx, v in enumerate(votes):
+            c = v.creator
+            pillar_tag = next((t for t in c.tags.all() if t.tier == "PILLAR"), None)
+            pillar_name = (
+                (pillar_tag.label or pillar_tag.slug).upper()
+                if pillar_tag
+                else (c.categories.first().label.upper() if c.categories.exists() else None)
+            )
+            words = [w for w in c.name.split() if w]
+            initials = (
+                "".join(w[0] for w in words[:2]).upper()
+                if words
+                else (c.name[:2].upper() if c.name else "CL")
+            )
+
+            social_links_data = [
+                {
+                    "id": link.id,
+                    "platform__label": link.platform.label,
+                    "platform__slug": link.platform.slug,
+                    "platform__icon_slug": link.platform.icon_slug,
+                    "url": link.url,
+                    "handle_display": link.handle_display,
+                    "is_primary": link.is_primary,
+                    "is_verified": link.is_verified,
+                }
+                for link in c.social_links.select_related("platform").all()
+            ]
+
+            has_video = any(sl["platform__slug"] in video_slugs for sl in social_links_data)
+            tag_slugs_and_labels = [f"{t.slug} {t.label}".lower() for t in c.tags.all()] + [
+                f"{cat.slug} {cat.label}".lower() for cat in c.categories.all()
+            ]
+            has_audio = any(sl["platform__slug"] in audio_slugs for sl in social_links_data) or any(
+                any(kw in s for kw in audio_keywords) for s in tag_slugs_and_labels
+            )
+            has_art = bool(c.avatar_blossom_hash) or any(
+                any(kw in s for kw in art_keywords) for s in tag_slugs_and_labels
+            )
+
+            creators_list.append({
+                "id": c.id,
+                "name": c.name,
+                "initials": initials,
+                "slug_or_handle": c.slug_or_handle,
+                "avatar_url": c.avatar_url,
+                "avatar_blossom_hash": c.avatar_blossom_hash,
+                "bio": c.bio.strip() if c.bio else "",
+                "pillar": pillar_name,
+                "is_verified": c.is_verified,
+                "priority": v.priority,
+                "rank": idx + 1,
+                "platforms": [sl["platform__slug"] for sl in social_links_data[:4]],
+                "social_links": social_links_data,
+                "has_video_links": has_video,
+                "has_audio_links": has_audio,
+                "has_art_media": has_art,
+                "entity_kind": c.entity_kind,
+                "entity_kind_display": c.get_entity_kind_display(),
+                "lifecycle_status": c.lifecycle_status,
+                "lifecycle_status_display": c.get_lifecycle_status_display(),
+            })
+
+        spotlight_creator = None
+        for c_entry in creators_list:
+            if c_entry["priority"] == 1:
+                spotlight_creator = c_entry
+                break
+        if not spotlight_creator and creators_list:
+            spotlight_creator = creators_list[0]
+
+        is_own_roster = request.user.is_authenticated and request.user == curator_user
+        can_import = request.user.is_authenticated and not is_own_roster and total_rated > 0
+        share_url = f"https://clar.iyou.me/curator/@{clean_username}/"
+
+        ctx = {
+            "curator_user": curator_user,
+            "curator_handle": clean_username,
+            "curator_npub": curator_npub,
+            "total_rated": total_rated,
+            "creators": creators_list,
+            "spotlight_creator": spotlight_creator,
+            "is_own_roster": is_own_roster,
+            "can_import": can_import,
+            "share_url": share_url,
+            "og_title": f"Curated Registry by @{clean_username} · CLAR",
+            "og_description": (
+                f"Browse @{clean_username}'s ranked creators and cultural authorities "
+                f"on the CLAR Sovereign Directory."
+            ),
+            "show_base_url": getattr(settings, "SHOW_BASE_URL", "https://show.iyou.me").rstrip("/"),
+            "hear_base_url": getattr(
+                settings,
+                "HEAR_BASE_URL",
+                "http://127.0.0.1:8031" if getattr(settings, "DEBUG", False) else "https://hear.iyou.me",
+            ).rstrip("/"),
+            "muse_base_url": getattr(settings, "MUSE_BASE_URL", "https://muse.iyou.me").rstrip("/"),
+            "life_base_url": getattr(settings, "LIFE_BASE_URL", "https://life.iyou.me").rstrip("/"),
+        }
+
+        return render(request, "core/public_curator.html", ctx)
+
+    def post(self, request, username, *args, **kwargs):
+        if not request.user.is_authenticated:
+            if (
+                request.headers.get("x-requested-with") == "XMLHttpRequest"
+                or "application/json" in request.headers.get("accept", "")
+            ):
+                return JsonResponse(
+                    {"valid": False, "error": "Authentication required"}, status=401
+                )
+            messages.error(request, "Please log in to import creators into your registry.")
+            return redirect("core:public_curator_page", username=username)
+
+        clean_username = username.lstrip("@").strip()
+        curator_user = (
+            UserModel.objects.filter(
+                Q(username__iexact=clean_username)
+                | Q(username__iexact=f"@{clean_username}")
+                | Q(username__iexact=f"did:key:{clean_username}")
+                | Q(username__iexact=f"nostr:{clean_username}")
+            ).first()
+        )
+        if not curator_user:
+            raise Http404(f"Curator @{clean_username} not found.")
+
+        if request.user == curator_user:
+            msg = "You cannot import your own roster into your registry."
+            if (
+                request.headers.get("x-requested-with") == "XMLHttpRequest"
+                or "application/json" in request.headers.get("accept", "")
+            ):
+                return JsonResponse({"valid": False, "error": msg}, status=400)
+            messages.warning(request, msg)
+            return redirect("core:public_curator_page", username=username)
+
+        curator_votes = list(
+            CuratorVote.objects.filter(user=curator_user)
+            .select_related("creator")
+            .order_by(F("priority").asc(nulls_last=True), "created_at")
+        )
+
+        user_existing_votes = set(
+            CuratorVote.objects.filter(user=request.user).values_list("creator_id", flat=True)
+        )
+        has_existing_votes = len(user_existing_votes) > 0
+
+        max_priority = (
+            CuratorVote.objects.filter(user=request.user).aggregate(m=Max("priority"))["m"]
+            or 0
+        )
+        if has_existing_votes:
+            next_priority = max(max_priority, 1) + 1
+        else:
+            next_priority = 1
+
+        locality = getattr(request, "locality", {})
+        country = locality.get("country") if isinstance(locality, dict) else None
+        state = locality.get("state") if isinstance(locality, dict) else None
+        loc = locality.get("locality") if isinstance(locality, dict) else None
+
+        added_count = 0
+        already_count = 0
+
+        with transaction.atomic():
+            for cv in curator_votes:
+                creator = cv.creator
+                if creator.id in user_existing_votes:
+                    already_count += 1
+                    continue
+
+                _, created = CuratorVote.objects.get_or_create(
+                    user=request.user,
+                    creator=creator,
+                    defaults={
+                        "priority": next_priority,
+                        "vote_country": country,
+                        "vote_state": state,
+                        "vote_locality": loc,
+                    },
+                )
+                if created:
+                    user_existing_votes.add(creator.id)
+                    next_priority += 1
+                    added_count += 1
+                else:
+                    already_count += 1
+
+        success_msg = (
+            f"Successfully imported {added_count} creator{'' if added_count == 1 else 's'} "
+            f"from @{clean_username} into your registry."
+        )
+        if already_count > 0:
+            success_msg += f" ({already_count} already in your registry)."
+
+        if (
+            request.headers.get("x-requested-with") == "XMLHttpRequest"
+            or "application/json" in request.headers.get("accept", "")
+        ):
+            return JsonResponse({
+                "valid": True,
+                "added_count": added_count,
+                "already_count": already_count,
+                "message": success_msg,
+            })
+
+        messages.success(request, success_msg)
+        return redirect("core:public_curator_page", username=username)
 
 
 def build_creator_manifest_payload(creator, request=None):

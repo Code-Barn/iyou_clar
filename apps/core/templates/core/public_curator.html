@@ -1,0 +1,376 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}CLAR — Curated Registry by @{{ curator_handle }}{% endblock %}
+
+{% block meta_og %}
+<meta property="og:site_name" content="CLAR — Curated Ledger of Authority &amp; Ranking" />
+<meta property="og:title" content="{{ og_title }}" />
+<meta property="og:description" content="{{ og_description }}" />
+<meta property="og:type" content="profile" />
+<meta property="og:url" content="{{ share_url }}" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content="{{ og_title }}" />
+<meta name="twitter:description" content="{{ og_description }}" />
+{% endblock %}
+
+{% block extra_head %}
+<style>
+  #toast {
+    transition: opacity 0.3s ease, transform 0.3s ease;
+  }
+  #toast.show {
+    opacity: 1;
+    transform: translateY(0);
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="space-y-6">
+
+  <!-- Curator Header Banner -->
+  <div class="p-4 sm:p-6 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60 shadow-sm font-mono">
+    <div class="flex flex-wrap items-center justify-between gap-4">
+      <div class="flex items-center gap-3.5">
+        <div class="w-13 h-13 rounded-2xl border border-emerald-500/40 bg-emerald-50 dark:bg-emerald-950/40 flex items-center justify-center text-emerald-600 dark:text-emerald-400 font-black text-xl select-none shrink-0 shadow-inner">
+          @
+        </div>
+        <div>
+          <div class="flex items-center gap-2 flex-wrap">
+            <h1 class="text-xl sm:text-2xl font-black tracking-tight text-slate-900 dark:text-white">
+              @{{ curator_handle }}
+            </h1>
+            <span class="text-[10px] px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-400 border border-emerald-300 dark:border-emerald-500/30 uppercase font-bold tracking-wide">
+              Public Registry
+            </span>
+          </div>
+
+          <div class="text-xs text-slate-500 dark:text-slate-400 mt-1.5 flex items-center gap-2.5 flex-wrap">
+            <span class="font-bold text-slate-700 dark:text-slate-300">
+              {{ total_rated }} creator{{ total_rated|pluralize }} indexed
+            </span>
+            {% if curator_npub %}
+            <span>·</span>
+            <div class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-purple-50 dark:bg-purple-950/30 border border-purple-200 dark:border-purple-800/50 text-purple-700 dark:text-purple-300 text-[11px]" title="Nostr Public Key: {{ curator_npub }}">
+              <span>⚡</span>
+              <span class="font-mono">{{ curator_npub|slice:":10" }}...{{ curator_npub|slice:"-6:" }}</span>
+            </div>
+            {% endif %}
+          </div>
+        </div>
+      </div>
+
+      <!-- Header Action Track -->
+      <div class="flex items-center gap-2 flex-wrap">
+        <button id="copyShareBtn"
+                type="button"
+                data-share-url="{{ share_url }}"
+                class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-mono transition-colors cursor-pointer"
+                title="Copy shareable link to clipboard">
+          <span>🔗 Share Roster</span>
+        </button>
+
+        {% if can_import %}
+        <form method="post" action="" id="importRegistryForm" class="inline">
+          {% csrf_token %}
+          <input type="hidden" name="action" value="import_all">
+          <button type="submit"
+                  id="importAllBtn"
+                  class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl border border-emerald-500/40 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-mono font-bold transition-all cursor-pointer shadow-sm shadow-emerald-600/30 active:scale-95"
+                  title="Import these creators into your own personal registry">
+            <span>📥 Import All to My Registry</span>
+          </button>
+        </form>
+        {% elif is_own_roster %}
+        <a href="{% url 'core:leaderboard' %}?view=registry"
+           class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-xs font-mono font-semibold hover:bg-emerald-500/20 transition-colors">
+          <span>⭐ Your Own Registry</span>
+        </a>
+        {% elif not request.user.is_authenticated and total_rated > 0 %}
+        <a href="#login"
+           class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 text-xs font-mono hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors">
+          <span>🔑 Log in to Import Registry</span>
+        </a>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  <!-- #1 Pick Spotlight Card -->
+  {% if spotlight_creator %}
+  <div class="relative overflow-hidden p-5 sm:p-6 rounded-2xl border-2 border-amber-500/40 bg-gradient-to-br from-amber-50/60 via-white to-amber-50/20 dark:from-[#17130B] dark:via-slate-900 dark:to-slate-950 shadow-md">
+    <div class="flex items-center justify-between gap-2 pb-3 mb-4 border-b border-amber-500/20">
+      <div class="flex items-center gap-2">
+        <span class="text-amber-500 text-base">⭐</span>
+        <span class="text-xs font-mono font-black uppercase tracking-wider text-amber-700 dark:text-amber-400">
+          #1 Pick Spotlight
+        </span>
+      </div>
+      <span class="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-700 dark:text-amber-300 text-[10px] font-mono font-bold uppercase">
+        Curator Sovereign Choice
+      </span>
+    </div>
+
+    <div class="flex flex-col md:flex-row md:items-center justify-between gap-5">
+      <div class="flex items-start gap-4">
+        {% if spotlight_creator.avatar_url %}
+        <img src="{{ spotlight_creator.avatar_url }}"
+             alt="{{ spotlight_creator.name }}"
+             class="w-16 h-16 rounded-2xl object-cover border-2 border-amber-500/40 shrink-0 bg-slate-100 dark:bg-slate-800 shadow-sm"
+             onerror="this.style.display='none'; if(this.nextElementSibling) this.nextElementSibling.classList.remove('hidden');" />
+        <div class="w-16 h-16 rounded-2xl bg-amber-500/10 text-amber-600 dark:text-amber-400 font-mono font-bold flex items-center justify-center shrink-0 border-2 border-amber-500/30 text-lg hidden">
+          {{ spotlight_creator.initials }}
+        </div>
+        {% else %}
+        <div class="w-16 h-16 rounded-2xl bg-amber-500/10 text-amber-600 dark:text-amber-400 font-mono font-bold flex items-center justify-center shrink-0 border-2 border-amber-500/30 text-lg shadow-sm">
+          {{ spotlight_creator.initials }}
+        </div>
+        {% endif %}
+
+        <div class="space-y-1.5 min-w-0">
+          <div class="flex items-center gap-2 flex-wrap">
+            <h2 class="text-lg sm:text-xl font-black tracking-tight text-slate-900 dark:text-white">
+              {{ spotlight_creator.name }}
+            </h2>
+            {% if spotlight_creator.is_verified %}
+            <span class="text-[10px] px-1.5 py-0.5 rounded bg-sky-100 text-sky-800 dark:bg-sky-500/20 dark:text-sky-300 font-mono font-semibold" title="Attested Identity">
+              ✓ Verified
+            </span>
+            {% endif %}
+            {% if spotlight_creator.pillar %}
+            <span class="text-[10px] px-2 py-0.5 rounded bg-slate-200/80 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-mono uppercase font-semibold">
+              {{ spotlight_creator.pillar }}
+            </span>
+            {% endif %}
+          </div>
+
+          <div class="text-xs font-mono text-emerald-600 dark:text-emerald-400 font-semibold">
+            @{{ spotlight_creator.slug_or_handle }}
+          </div>
+
+          {% if spotlight_creator.bio %}
+          <p class="text-xs text-slate-600 dark:text-slate-300 line-clamp-2 max-w-2xl leading-relaxed">
+            {{ spotlight_creator.bio }}
+          </p>
+          {% endif %}
+        </div>
+      </div>
+
+      <!-- Spotlight Jump Links -->
+      <div class="flex flex-wrap items-center gap-2 shrink-0 pt-2 md:pt-0">
+        {% if spotlight_creator.has_video_links %}
+        <a href="{{ show_base_url }}/@{{ spotlight_creator.slug_or_handle }}"
+           target="_blank" rel="noopener"
+           class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-red-50 hover:bg-red-100 dark:bg-red-950/40 dark:hover:bg-red-900/60 border border-red-300 dark:border-red-800/60 text-red-700 dark:text-red-300 text-xs font-mono font-semibold transition">
+          <span>📺 Open Channel ↗</span>
+        </a>
+        {% endif %}
+        {% if spotlight_creator.has_audio_links %}
+        <a href="{{ hear_base_url }}/@{{ spotlight_creator.slug_or_handle }}"
+           target="_blank" rel="noopener"
+           class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-50 hover:bg-sky-100 dark:bg-sky-950/40 dark:hover:bg-sky-900/60 border border-sky-300 dark:border-sky-800/60 text-sky-700 dark:text-sky-300 text-xs font-mono font-semibold transition">
+          <span>🎧 Listen on Hear ↗</span>
+        </a>
+        {% endif %}
+        {% if spotlight_creator.has_art_media %}
+        <a href="{{ muse_base_url }}/@{{ spotlight_creator.slug_or_handle }}"
+           target="_blank" rel="noopener"
+           class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-fuchsia-50 hover:bg-fuchsia-100 dark:bg-fuchsia-950/40 dark:hover:bg-fuchsia-900/60 border border-fuchsia-300 dark:border-fuchsia-800/60 text-fuchsia-700 dark:text-fuchsia-300 text-xs font-mono font-semibold transition">
+          <span>🖼️ View Gallery ↗</span>
+        </a>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+  {% endif %}
+
+  <!-- Ranked Creators Table -->
+  <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm overflow-hidden font-mono text-xs">
+    <div class="px-4 sm:px-6 py-3.5 bg-slate-50 dark:bg-slate-950/60 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between text-slate-500 font-semibold uppercase text-[11px]">
+      <span>Ranked Creators &amp; Authorities</span>
+      <span>{{ total_rated }} Entr{{ total_rated|pluralize:"y,ies" }}</span>
+    </div>
+
+    {% if creators %}
+    <div class="divide-y divide-slate-100 dark:divide-slate-800/80">
+      {% for c in creators %}
+      <div class="p-4 sm:p-5 hover:bg-slate-50/70 dark:hover:bg-slate-800/50 transition flex flex-col md:flex-row md:items-center justify-between gap-4">
+        
+        <!-- Left: Rank & Creator Identity -->
+        <div class="flex items-center gap-3.5 min-w-0">
+          <div class="w-8 text-center font-bold text-slate-400 dark:text-slate-500 shrink-0 text-xs">
+            #{{ c.rank }}
+          </div>
+
+          {% if c.avatar_url %}
+          <img src="{{ c.avatar_url }}"
+               alt="{{ c.name }}"
+               class="w-11 h-11 rounded-xl object-cover border border-slate-200 dark:border-slate-700 shrink-0 bg-slate-100 dark:bg-slate-800"
+               onerror="this.style.display='none'; if(this.nextElementSibling) this.nextElementSibling.classList.remove('hidden');" />
+          <div class="w-11 h-11 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-bold flex items-center justify-center shrink-0 border border-emerald-500/20 hidden">
+            {{ c.initials }}
+          </div>
+          {% else %}
+          <div class="w-11 h-11 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-bold flex items-center justify-center shrink-0 border border-emerald-500/20">
+            {{ c.initials }}
+          </div>
+          {% endif %}
+
+          <div class="min-w-0 space-y-0.5">
+            <div class="flex items-center gap-2 flex-wrap">
+              <span class="text-base font-extrabold text-slate-900 dark:text-white truncate">
+                {{ c.name }}
+              </span>
+              {% if c.is_verified %}
+              <span class="text-[9px] px-1 py-0.2 rounded bg-sky-100 text-sky-800 dark:bg-sky-500/20 dark:text-sky-300 font-semibold" title="Attested Identity">✓</span>
+              {% endif %}
+              {% if c.pillar %}
+              <span class="text-[9px] px-1.5 py-0.2 rounded bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400 uppercase font-semibold">
+                {{ c.pillar }}
+              </span>
+              {% endif %}
+            </div>
+
+            <div class="flex items-center gap-2 text-slate-500 dark:text-slate-400 text-xs truncate">
+              <a href="/@{{ c.slug_or_handle }}" class="text-emerald-600 dark:text-emerald-400 hover:underline">
+                @{{ c.slug_or_handle }}
+              </a>
+              {% if c.bio %}
+              <span class="text-slate-300 dark:text-slate-600">·</span>
+              <span class="truncate max-w-md font-sans text-slate-600 dark:text-slate-300">{{ c.bio }}</span>
+              {% endif %}
+            </div>
+          </div>
+        </div>
+
+        <!-- Right: Platforms & Cross-Satellite Jump Pills -->
+        <div class="flex items-center gap-2 flex-wrap shrink-0 pl-11 md:pl-0">
+          <!-- Platform Badges -->
+          {% for p in c.platforms %}
+          <span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400 font-mono uppercase">
+            {{ p }}
+          </span>
+          {% endfor %}
+
+          <!-- Cross-Satellite Jump Pills -->
+          {% if c.has_video_links %}
+          <a href="{{ show_base_url }}/@{{ c.slug_or_handle }}"
+             target="_blank" rel="noopener"
+             class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-red-50 hover:bg-red-100 dark:bg-red-950/40 dark:hover:bg-red-900/60 border border-red-300 dark:border-red-800/60 text-red-700 dark:text-red-300 text-[11px] font-mono transition"
+             title="Open channel on iyou_show">
+            <span>[ 📺 show ↗ ]</span>
+          </a>
+          {% endif %}
+          {% if c.has_audio_links %}
+          <a href="{{ hear_base_url }}/@{{ c.slug_or_handle }}"
+             target="_blank" rel="noopener"
+             class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-sky-50 hover:bg-sky-100 dark:bg-sky-950/40 dark:hover:bg-sky-900/60 border border-sky-300 dark:border-sky-800/60 text-sky-700 dark:text-sky-300 text-[11px] font-mono transition"
+             title="Listen on iyou_hear">
+            <span>[ 🎧 hear ↗ ]</span>
+          </a>
+          {% endif %}
+          {% if c.has_art_media %}
+          <a href="{{ muse_base_url }}/@{{ c.slug_or_handle }}"
+             target="_blank" rel="noopener"
+             class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-fuchsia-50 hover:bg-fuchsia-100 dark:bg-fuchsia-950/40 dark:hover:bg-fuchsia-900/60 border border-fuchsia-300 dark:border-fuchsia-800/60 text-fuchsia-700 dark:text-fuchsia-300 text-[11px] font-mono transition"
+             title="View gallery on iyou_muse">
+            <span>[ 🖼️ muse ↗ ]</span>
+          </a>
+          {% endif %}
+          {% if c.lifecycle_status == "IN_MEMORIAM" %}
+          <a href="{{ life_base_url }}"
+             target="_blank" rel="noopener"
+             class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/40 dark:hover:bg-amber-900/60 border border-amber-300 dark:border-amber-800/60 text-amber-700 dark:text-amber-300 text-[11px] font-mono transition"
+             title="Memorial Archive">
+            <span>[ 🕊️ life ↗ ]</span>
+          </a>
+          {% endif %}
+        </div>
+
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}
+    <div class="p-10 text-center text-slate-400 font-mono text-xs">
+      No creators have been ranked in this registry yet.
+    </div>
+    {% endif %}
+  </div>
+
+</div>
+
+<!-- Floating Toast -->
+<div id="toast" class="fixed bottom-6 right-6 z-50 bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-950 font-mono text-xs px-4 py-2.5 rounded-xl shadow-2xl opacity-0 transform translate-y-3 pointer-events-none transition-all">
+  Copied link to clipboard!
+</div>
+
+<script>
+  // Copy Share Link
+  const copyBtn = document.getElementById('copyShareBtn');
+  const toast = document.getElementById('toast');
+
+  function showToast(msg) {
+    if (!toast) return;
+    toast.textContent = msg;
+    toast.classList.add('show');
+    setTimeout(() => toast.classList.remove('show'), 2200);
+  }
+
+  if (copyBtn) {
+    copyBtn.addEventListener('click', function() {
+      const url = this.dataset.shareUrl || window.location.href;
+      navigator.clipboard.writeText(url).then(() => {
+        showToast('🔗 Copied shareable link to clipboard!');
+      }).catch(() => {
+        showToast('Failed to copy link.');
+      });
+    });
+  }
+
+  // One-Click Import AJAX
+  const importForm = document.getElementById('importRegistryForm');
+  if (importForm) {
+    importForm.addEventListener('submit', function(e) {
+      e.preventDefault();
+      const btn = document.getElementById('importAllBtn');
+      if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = '<span>⌛ Importing...</span>';
+      }
+
+      const formData = new FormData(importForm);
+      fetch(window.location.href, {
+        method: 'POST',
+        body: formData,
+        headers: {
+          'X-Requested-With': 'XMLHttpRequest',
+        }
+      })
+      .then(res => res.json())
+      .then(data => {
+        if (data.valid) {
+          showToast(`📥 ${data.message}`);
+          if (btn) {
+            btn.innerHTML = `<span>✓ Imported (${data.added_count})</span>`;
+            btn.className = 'inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-100 text-slate-600 dark:text-slate-400 text-xs font-mono font-bold cursor-default';
+          }
+        } else {
+          showToast(`⚠️ ${data.error || 'Failed to import'}`);
+          if (btn) {
+            btn.disabled = false;
+            btn.innerHTML = '<span>📥 Import All to My Registry</span>';
+          }
+        }
+      })
+      .catch(err => {
+        showToast('⚠️ Network error during import.');
+        if (btn) {
+          btn.disabled = false;
+          btn.innerHTML = '<span>📥 Import All to My Registry</span>';
+        }
+      });
+    });
+  }
+</script>
+{% endblock %}

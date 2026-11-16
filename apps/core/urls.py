@@ -56,6 +56,18 @@ urlpatterns = [
         views.ImportNostrRegistryView.as_view(),
         name="import_nostr_registry",
     ),
+    # Public Curator Pages & Roster Sharing
+    path(
+        "curator/@<str:username>/",
+        views.PublicCuratorPageView.as_view(),
+        name="public_curator_page",
+    ),
+    path("curator/@<str:username>", views.PublicCuratorPageView.as_view()),
+    path(
+        "curator/<str:username>/",
+        views.PublicCuratorPageView.as_view(),
+    ),
+    path("curator/<str:username>", views.PublicCuratorPageView.as_view()),
     # Public Curator Rosters (Milestone 6B)
     path(
         "@<str:handle>/",

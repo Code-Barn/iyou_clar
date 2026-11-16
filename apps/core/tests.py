@@ -21,6 +21,7 @@ from .models import (
 )
 from .nostr import (
     decode_npub,
+    encode_npub,
     serialize_curator_registry_event,
     sign_nostr_claim,
     verify_nostr_claim_signature,
@@ -1206,6 +1207,11 @@ class NostrProtocolAndClaimTest(TestCase):
         self.assertFalse(verify_nostr_claim_signature(pubkey, "different-token", sig))
         self.assertEqual(decode_npub(pubkey), pubkey)
         self.assertEqual(decode_npub(""), "")
+        encoded = encode_npub(pubkey)
+        self.assertTrue(encoded.startswith("npub1"))
+        self.assertEqual(decode_npub(encoded), pubkey)
+        self.assertEqual(encode_npub(""), "")
+        self.assertEqual(encode_npub("not_a_valid_hex"), "not_a_valid_hex")
 
     def test_blossom_media_fields_in_views_and_exports(self):
         self.creator.avatar_url = "https://cdn.iyou.me/avatar.png"
@@ -4039,6 +4045,165 @@ class AntiVandalismGovernanceTests(TestCase):
         self.assertEqual(resp_verified.status_code, 200)
         content_verified = resp_verified.content.decode("utf-8")
         self.assertNotIn(f"Indexed by @{self.user1.username}", content_verified)
+
+
+class PublicCuratorPageTests(TestCase):
+    def setUp(self):
+        self.curator1 = UserModel.objects.create_user(
+            username="satoshi_curator", email="satoshi@clar.local"
+        )
+        self.curator2 = UserModel.objects.create_user(
+            username="alice_curator", email="alice@clar.local"
+        )
+
+        self.web_platform, _ = SocialPlatform.objects.get_or_create(
+            slug="web",
+            defaults={"label": "Website", "icon_slug": "web", "order_rank": 1},
+        )
+        self.yt_platform, _ = SocialPlatform.objects.get_or_create(
+            slug="youtube",
+            defaults={"label": "YouTube", "icon_slug": "youtube", "order_rank": 2},
+        )
+        self.bc_platform, _ = SocialPlatform.objects.get_or_create(
+            slug="bandcamp",
+            defaults={"label": "Bandcamp", "icon_slug": "bandcamp", "order_rank": 3},
+        )
+
+        # Creator 1 (curator1 #1 pick)
+        self.creator1 = Creator.objects.create(
+            name="Sovereign Sounds",
+            bio="Decentralized audio producer",
+            avatar_url="https://example.com/sound.png",
+            is_verified=True,
+        )
+        SocialLink.objects.create(
+            creator=self.creator1,
+            platform=self.bc_platform,
+            url="https://sovereignsounds.bandcamp.com",
+            handle_display="@sovereignsounds",
+            is_primary=True,
+        )
+        CuratorVote.objects.create(
+            user=self.curator1,
+            creator=self.creator1,
+            priority=1,
+            pubkey="3bf0c63fcb93463407af97b5e0903dcc3cedb50a4d429cb7381d30528f374f3c",
+        )
+
+        # Creator 2 (curator1 #2 pick)
+        self.creator2 = Creator.objects.create(
+            name="Visual Pioneer",
+            bio="Generative visual artist",
+            avatar_blossom_hash="a" * 64,
+        )
+        SocialLink.objects.create(
+            creator=self.creator2,
+            platform=self.yt_platform,
+            url="https://youtube.com/@visualpioneer",
+            handle_display="@visualpioneer",
+            is_primary=True,
+        )
+        CuratorVote.objects.create(
+            user=self.curator1,
+            creator=self.creator2,
+            priority=2,
+        )
+
+        # Creator 3 (curator2 existing #1 pick)
+        self.creator3 = Creator.objects.create(
+            name="Alice Favorite",
+            bio="Alice independent #1 pick",
+        )
+        CuratorVote.objects.create(
+            user=self.curator2,
+            creator=self.creator3,
+            priority=1,
+        )
+
+    def test_anonymous_view_public_curator_page(self):
+        url = reverse("core:public_curator_page", kwargs={"username": "satoshi_curator"})
+        resp = self.client.get(url)
+        self.assertEqual(resp.status_code, 200)
+        content = resp.content.decode("utf-8")
+
+        self.assertIn("@satoshi_curator", content)
+        self.assertIn("2 creators indexed", content)
+        # Check Nostr npub rendered
+        self.assertIn(
+            "npub180cvv07tjdrrgpa0j767pypaes7wmdg2f4pfedecr5c99rehfu7qkp97dv"[:10],
+            content,
+        )
+        # Check #1 pick spotlight
+        self.assertIn("Sovereign Sounds", content)
+        self.assertIn("#1 Pick Spotlight", content)
+        self.assertIn("Visual Pioneer", content)
+
+        # Test path without @
+        resp_no_at = self.client.get("/curator/satoshi_curator/")
+        self.assertEqual(resp_no_at.status_code, 200)
+
+    def test_public_curator_page_404_unknown_user(self):
+        resp = self.client.get("/curator/@nonexistent_curator_xyz/")
+        self.assertEqual(resp.status_code, 404)
+
+        resp2 = self.client.get("/curator/nonexistent_curator_xyz/")
+        self.assertEqual(resp2.status_code, 404)
+
+    def test_authenticated_one_click_import_preserves_number_one_pick(self):
+        self.client.force_login(self.curator2)
+        url = reverse("core:public_curator_page", kwargs={"username": "satoshi_curator"})
+
+        # Viewing page shows import button for authenticated visitor
+        resp_get = self.client.get(url)
+        self.assertEqual(resp_get.status_code, 200)
+        self.assertIn("Import All to My Registry", resp_get.content.decode("utf-8"))
+
+        # AJAX one-click import
+        resp_post = self.client.post(
+            url,
+            data={"action": "import_all"},
+            HTTP_X_REQUESTED_WITH="XMLHttpRequest",
+        )
+        self.assertEqual(resp_post.status_code, 200)
+        data = resp_post.json()
+        self.assertTrue(data.get("valid"))
+        self.assertEqual(data.get("added_count"), 2)
+
+        # Verify curator2's votes:
+        # Original creator3 must still have priority=1!
+        alice_vote3 = CuratorVote.objects.get(user=self.curator2, creator=self.creator3)
+        self.assertEqual(alice_vote3.priority, 1)
+
+        # Newly imported creators must have priority > 1
+        alice_vote1 = CuratorVote.objects.get(user=self.curator2, creator=self.creator1)
+        alice_vote2 = CuratorVote.objects.get(user=self.curator2, creator=self.creator2)
+        self.assertGreater(alice_vote1.priority, 1)
+        self.assertGreater(alice_vote2.priority, 1)
+        self.assertEqual(self.curator2.votes.count(), 3)
+
+        # Idempotency test: importing again adds 0
+        resp_again = self.client.post(
+            url,
+            data={"action": "import_all"},
+            HTTP_X_REQUESTED_WITH="XMLHttpRequest",
+        )
+        self.assertEqual(resp_again.status_code, 200)
+        data_again = resp_again.json()
+        self.assertEqual(data_again.get("added_count"), 0)
+        self.assertEqual(data_again.get("already_count"), 2)
+        self.assertEqual(self.curator2.votes.count(), 3)
+
+    def test_cannot_import_own_roster(self):
+        self.client.force_login(self.curator1)
+        url = reverse("core:public_curator_page", kwargs={"username": "satoshi_curator"})
+
+        resp = self.client.post(
+            url,
+            data={"action": "import_all"},
+            HTTP_X_REQUESTED_WITH="XMLHttpRequest",
+        )
+        self.assertEqual(resp.status_code, 400)
+        self.assertFalse(resp.json().get("valid"))
 
 
 

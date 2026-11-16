@@ -58,8 +58,9 @@
                   type="button"
                   class="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 transition-colors ml-2 cursor-pointer font-bold"
                   data-handle="{{ request.user.username }}"
+                  data-share-url="https://clar.iyou.me/curator/@{{ request.user.username }}/"
                   title="Copy shareable link to your public curator roster">
-            <span>🔗 Copy Public Roster Link</span>
+            <span>[ 🔗 Share Public Roster ]</span>
           </button>
           <button id="publishNostrBtn"
                   type="button"
@@ -1230,11 +1231,7 @@
     var copyRosterBtn = document.getElementById("copyRosterBtn");
     if (copyRosterBtn) {
       copyRosterBtn.addEventListener("click", function() {
-        var handle = this.dataset.handle;
-        if (!handle) return;
-        var cleanHandle = handle.replace(/^@/, "");
-        var searchParams = window.location.search;
-        var rosterUrl = window.location.origin + "/@" + encodeURIComponent(cleanHandle) + "/" + searchParams;
+        var rosterUrl = this.dataset.shareUrl || ("https://clar.iyou.me/curator/@" + encodeURIComponent((this.dataset.handle || "").replace(/^@/, "")) + "/");
         navigator.clipboard.writeText(rosterUrl).then(function() {
           showToast("\u25cf copied public roster link to clipboard");
         });

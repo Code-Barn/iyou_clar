@@ -44,6 +44,53 @@ def decode_npub(npub_str: str) -> str:
     return npub_str
 
 
+def encode_npub(pubkey_hex: str) -> str:
+    """Encodes a 32-byte hex pubkey to a Nostr npub1 bech32 string."""
+    if not pubkey_hex:
+        return ""
+    pubkey_hex = pubkey_hex.strip()
+    if pubkey_hex.startswith("npub1"):
+        return pubkey_hex
+    clean_hex = pubkey_hex.removeprefix("nostr:").removeprefix("did:key:")
+    if len(clean_hex) != 64:
+        return pubkey_hex
+    try:
+        raw_bytes = bytes.fromhex(clean_hex)
+    except ValueError:
+        return pubkey_hex
+
+    CHARSET = "qpzry9x8gf2tvdw0s3jn54khce6mua7l"
+    acc = 0
+    bits = 0
+    data_5bit = []
+    for b in raw_bytes:
+        acc = (acc << 8) | b
+        bits += 8
+        while bits >= 5:
+            bits -= 5
+            data_5bit.append((acc >> bits) & 0x1F)
+    if bits > 0:
+        data_5bit.append((acc << (5 - bits)) & 0x1F)
+
+    def bech32_polymod(values):
+        GEN = [0x3B6A57B2, 0x26508E6D, 0x1EA119FA, 0x3D4233DD, 0x2A1462B3]
+        chk = 1
+        for v in values:
+            b = chk >> 25
+            chk = ((chk & 0x1FFFFFF) << 5) ^ v
+            for i in range(5):
+                chk ^= GEN[i] if ((b >> i) & 1) else 0
+        return chk
+
+    def bech32_hrp_expand(hrp):
+        return [ord(x) >> 5 for x in hrp] + [0] + [ord(x) & 31 for x in hrp]
+
+    hrp_exp = bech32_hrp_expand("npub")
+    polymod = bech32_polymod(hrp_exp + data_5bit + [0, 0, 0, 0, 0, 0]) ^ 1
+    checksum = [(polymod >> (5 * (5 - i))) & 31 for i in range(6)]
+    return "npub1" + "".join(CHARSET[v] for v in data_5bit + checksum)
+
+
 def verify_schnorr(pubkey_hex: str, sig_hex: str, msg_bytes: bytes) -> bool:
     try:
         pubkey_bytes = bytes.fromhex(pubkey_hex)

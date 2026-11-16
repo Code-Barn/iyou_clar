@@ -64,9 +64,10 @@
       <div class="flex items-center gap-2 flex-wrap">
         <button id="copyShareBtn"
                 type="button"
+                data-share-url="https://clar.iyou.me/curator/@{{ request.user.username|default:curator_handle }}/"
                 class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-slate-300 dark:border-slate-700 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-mono transition-colors cursor-pointer"
                 title="Copy shareable link">
-          <span>🔗 Share Roster</span>
+          <span>[ 🔗 Share Public Roster ]</span>
         </button>
         <a href="/export/?format=nostr_30024"
            class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-purple-300 dark:border-purple-800/60 bg-purple-50 dark:bg-purple-950/30 hover:bg-purple-100 dark:hover:bg-purple-900/40 text-purple-700 dark:text-purple-300 text-xs font-mono transition-colors"
@@ -659,8 +660,10 @@
   var toast = document.getElementById('toast');
   if (copyShareBtn) {
     copyShareBtn.addEventListener('click', function() {
-      navigator.clipboard.writeText(window.location.href).then(function() {
+      var shareUrl = this.dataset.shareUrl || ("https://clar.iyou.me/curator/@" + "{{ request.user.username|default:curator_handle }}" + "/");
+      navigator.clipboard.writeText(shareUrl).then(function() {
         if (toast) {
+          toast.textContent = "Copied public roster link to clipboard!";
           toast.classList.add('show');
           setTimeout(function() { toast.classList.remove('show'); }, 2000);
         }
