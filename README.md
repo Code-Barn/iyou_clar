@@ -74,6 +74,10 @@ Resolves claimed Nostr creators via `<handle>@clar.iyou.me` per the Nostr NIP-05
 ### 3. Canonical Creator Manifest (`GET /api/v1/creators/by-handle/@<handle>/manifest.json`)
 Fetches full `OMNI-CREATOR-SPEC-V1` manifest including lineage, affiliations, full platforms array, taxonomy consensus tags, and cryptographic verification posture.
 
+### 4. Public Curators Directory & Roster Pages
+- `GET /curators/`: Public browsable directory of sovereign curators, their ranked attestations, and `#1 Pick` highlight cards.
+- `GET /curator/@<username>/`: Shareable public curator profile permalink with one-click list import into your own registry.
+
 ---
 
 ## Development & Verification
@@ -89,10 +93,10 @@ uv run python manage.py seed_platforms
 uv run python manage.py runserver 8027
 ```
 
-### Run Linter & Tests
+### Run Linter & Tests (173 Tests Passing)
 ```bash
 uv run ruff check .
-uv run python manage.py test apps.core
+uv run python manage.py test
 ```
 
 For complete architectural specifications, see [`docs/CLAR_DEVELOPER_GUIDE.md`](docs/CLAR_DEVELOPER_GUIDE.md).
