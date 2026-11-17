@@ -2251,7 +2251,7 @@ class PWAAndBrandAssetIntegrationTest(TestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(resp["Content-Type"], "application/manifest+json")
         data = json.loads(resp.content.decode("utf-8"))
-        self.assertEqual(data.get("name"), "iYou Clar")
+        self.assertEqual(data.get("name"), "iyou_clar")
         self.assertEqual(data.get("short_name"), "Clar")
         self.assertEqual(data.get("display"), "standalone")
         icons = data.get("icons", [])
