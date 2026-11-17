@@ -2281,6 +2281,7 @@ class PWAAndBrandAssetIntegrationTest(TestCase):
 
         # Dual light/dark Capricorn logo in header
         self.assertIn("img/logo_square_light.png", html)
+        self.assertIn("img/logo_square_dark.gif", html)
         self.assertIn("img/logo_square_dark.png", html)
         self.assertIn("block dark:hidden", html)
         self.assertIn("hidden dark:block", html)
