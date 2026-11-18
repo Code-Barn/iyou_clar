@@ -546,16 +546,42 @@ class BatchReorderRegistryView(LoginRequiredMixin, View):
                 status=400,
             )
 
+        # Normalize to a de-duplicated, fully-qualified list so every one of the
+        # curator's votes lands on a unique 1..N priority even if the payload is
+        # partial or contains stray/duplicate identifiers.
+        seen = set()
+        normalized = []
+        for value in order:
+            try:
+                uuid.UUID(str(value))
+            except (TypeError, ValueError, AttributeError):
+                continue
+            creator_id = str(value)
+            if creator_id not in seen:
+                seen.add(creator_id)
+                normalized.append(creator_id)
+        for creator_id in (
+            CuratorVote.objects.filter(user=request.user)
+            .exclude(creator_id__in=normalized)
+            .order_by("priority", "created_at")
+            .values_list("creator_id", flat=True)
+        ):
+            normalized.append(str(creator_id))
+
         with transaction.atomic():
             updated_count = 0
-            for index, creator_id in enumerate(order, start=1):
+            for index, creator_id in enumerate(normalized, start=1):
                 updated = CuratorVote.objects.filter(
                     user=request.user, creator_id=creator_id
                 ).update(priority=index)
                 updated_count += updated
 
         return JsonResponse(
-            {"valid": True, "updated_count": updated_count}
+            {
+                "valid": True,
+                "count": len(normalized),
+                "updated_count": updated_count,
+            }
         )
 
 

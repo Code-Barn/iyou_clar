@@ -12,6 +12,8 @@
   }
   .flash-row { animation: flash-sync 0.6s ease-out; }
   #syncToast.show { opacity: 1; }
+  .rank-crown { text-shadow: 0 0 6px rgba(245, 158, 11, 0.55); }
+  .rank-pill:focus, .rank-jump-input:focus { outline: none; }
 </style>
 {% endblock %}
 
@@ -148,8 +150,8 @@
       <thead class="bg-slate-100/90 dark:bg-slate-900/90 text-[11px] uppercase tracking-wider text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
         <tr>
           <th class="px-3 py-3 w-14">#</th>
-          {% if active_view == "registry" and is_authenticated %}
-            <th class="px-3 py-3 text-center w-28">Priority / Order</th>
+          {% if active_view == "registry" %}
+            <th class="px-3 py-3 text-center w-20" title="Drag ⋮⋮, click a rank pill to jump, or use ▲ / ▼ / ★ #1">Rank / Reorder</th>
           {% else %}
             <th class="px-3 py-3 text-center w-12">{% if is_authenticated %}✓{% endif %}</th>
           {% endif %}
@@ -173,23 +175,46 @@
           data-num-ones="{{ c.num_one_placements }}"
           data-total-regional="{{ c.total_regional_votes }}"
           data-conviction="{{ c.conviction_score }}"
+          data-priority="{{ c.priority|default:forloop.counter }}"
           data-prev-priority="{{ c.priority|default:forloop.counter }}"
+          data-rank="{{ c.priority|default:forloop.counter }}"
+          data-was-one="{% if forloop.first %}true{% else %}false{% endif %}"
           class="creator-row transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/40 {% if c.checked %}hl-local bg-emerald-500/10 dark:bg-emerald-950/20{% endif %}"
         >
           <td class="rank-num px-3 py-3 text-slate-500 dark:text-slate-400">
+            {% if active_view == "registry" %}
+            <div class="flex flex-col items-center gap-1 w-14 mx-auto">
+              <span class="drag-handle cursor-grab active:cursor-grabbing select-none text-slate-400 hover:text-emerald-500 dark:hover:text-emerald-400 text-sm leading-none" data-drag-handle title="Drag to reorder (paired with dossier)">⋮⋮</span>
+              <div class="flex items-center justify-center gap-0.5">
+                <button type="button"
+                        class="rank-step inline-flex items-center justify-center w-5 h-5 rounded border border-slate-300 dark:border-slate-700 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 hover:text-emerald-600 dark:hover:text-emerald-400 text-[10px] transition-colors disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
+                        data-reorder-dir="up" {% if forloop.first %}disabled{% endif %}
+                        title="Move up one slot" aria-label="Move up">▲</button>
+                <button type="button"
+                        class="rank-pill inline-block min-w-[2.25rem] px-1 py-0.5 rounded font-bold text-[11px] text-center cursor-pointer select-none transition-colors {% if forloop.first %}bg-emerald-500 text-white dark:bg-emerald-500/30 dark:text-emerald-200{% else %}bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/40{% endif %}"
+                        data-rank-pill="{{ c.id }}"
+                        title="Click to jump to a rank" aria-label="Rank {{ forloop.counter }}, click to change">{% if forloop.first %}★ #1{% else %}#{{ c.priority|default:forloop.counter }}{% endif %}</button>
+                <button type="button"
+                        class="rank-step inline-flex items-center justify-center w-5 h-5 rounded border border-slate-300 dark:border-slate-700 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 hover:text-emerald-600 dark:hover:text-emerald-400 text-[10px] transition-colors disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
+                        data-reorder-dir="down" {% if forloop.last %}disabled{% endif %}
+                        title="Move down one slot" aria-label="Move down">▼</button>
+              </div>
+              <button type="button"
+                      class="rank-crown text-[10px] px-1 rounded border border-amber-400/60 text-amber-600 dark:text-amber-400 bg-amber-50/70 dark:bg-amber-950/30 hover:bg-amber-100 dark:hover:bg-amber-900/40 font-bold cursor-pointer transition-colors {% if forloop.first %}hidden{% endif %}"
+                      data-move-top="{{ c.id }}"
+                      title="Move straight to #1" aria-label="Move to rank 1">★ #1</button>
+              <span class="drawer-toggle cursor-pointer select-none text-slate-400 hover:text-emerald-500 dark:hover:text-emerald-400 text-[10px]" data-drawer-target="drawer-{{ c.id }}" title="Toggle Dossier">▶</span>
+              <span class="sr-only" data-rank-number>{{ forloop.counter }}</span>
+            </div>
+            {% else %}
             <span class="drawer-toggle cursor-pointer select-none text-slate-400 hover:text-emerald-500 dark:hover:text-emerald-400 mr-1" data-drawer-target="drawer-{{ c.id }}" title="Toggle Dossier">▶</span>
             <span>{{ forloop.counter }}</span>
+            {% endif %}
           </td>
-          {% if active_view == "registry" and is_authenticated %}
+          {% if active_view == "registry" %}
           <td class="priority-cell px-3 py-3 text-center">
-            <div class="inline-flex items-center gap-1">
-              <span class="drag-handle cursor-grab active:cursor-grabbing text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 select-none mr-0.5" title="Drag to reorder">⋮⋮</span>
-              <button class="priority-btn row-move-btn px-1.5 py-0.5 rounded border border-slate-300 dark:border-slate-700 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 hover:text-emerald-500 dark:hover:text-emerald-400 text-xs transition-colors" data-dir="up" title="Move Up">▲</button>
-              <button class="priority-btn priority-down px-1.5 py-0.5 rounded border border-slate-300 dark:border-slate-700 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 hover:text-emerald-500 dark:hover:text-emerald-400 text-xs transition-colors" data-creator-id="{{ c.id }}" data-delta="-1" title="decrease priority">−</button>
-              <span class="priority-badge inline-block min-w-[1.5rem] text-center font-bold text-emerald-600 dark:text-emerald-400" data-priority-display="{{ c.id }}">{{ c.priority|default:"—" }}</span>
-              <button class="priority-btn priority-up px-1.5 py-0.5 rounded border border-slate-300 dark:border-slate-700 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 hover:text-emerald-500 dark:hover:text-emerald-400 text-xs transition-colors" data-creator-id="{{ c.id }}" data-delta="1" title="increase priority">+</button>
-              <button class="priority-btn row-move-btn px-1.5 py-0.5 rounded border border-slate-300 dark:border-slate-700 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 hover:text-emerald-500 dark:hover:text-emerald-400 text-xs transition-colors" data-dir="down" title="Move Down">▼</button>
-            </div>
+            <span class="priority-badge inline-block px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 text-[10px] font-bold tabular-nums" data-priority-display="{{ c.id }}">#{{ c.priority|default:forloop.counter }}</span>
+            <span class="block mt-0.5 text-[9px] uppercase tracking-wider text-slate-400 dark:text-slate-600">saved rank</span>
           </td>
           {% else %}
           <td class="checkbox-cell px-3 py-3 text-center">
@@ -879,8 +904,11 @@
       row.classList.add("flash-row");
     }
 
-    if (isRegistryView && isAuth) {
-      initRegistryReorder(csrfToken, showToast, flashRow);
+    if (isRegistryView) {
+      initRegistryReorder(csrfToken, showToast, flashRow, {
+        anonymous: !isAuth,
+        storageKey: "clar_my_registry_order"
+      });
     }
 
     if (isAuth && typeof initSmartScout === "function") {
@@ -1136,45 +1164,6 @@
         });
       });
     });
-
-    /* ---- Priority controls (My Registry) ---- */
-    if (isAuth && isRegistryView) {
-      document.querySelectorAll(".priority-btn.priority-down, .priority-btn.priority-up").forEach(function(btn) {
-        btn.addEventListener("click", function() {
-          var creatorId = this.dataset.creatorId;
-          var delta = parseInt(this.dataset.delta, 10);
-          var badge = document.querySelector(".priority-badge[data-priority-display='" + creatorId + "']");
-          var currentPriority = badge ? parseInt(badge.textContent, 10) || 0 : 0;
-          var newPriority = Math.max(1, currentPriority + delta);
-          var row = this.closest("tr");
-
-          fetchSignature(creatorId, newPriority).then(function(crypto) {
-            var formData = new FormData();
-            formData.append("priority", newPriority.toString());
-            formData.append("signature", crypto.signature);
-            formData.append("pubkey", crypto.pubkey);
-
-            fetch("/toggle/" + creatorId + "/", {
-              method: "POST",
-              headers: {
-                "X-CSRFToken": csrfToken
-              },
-              body: formData
-            })
-            .then(function(r) { return r.json(); })
-            .then(function(data) {
-              if (data.valid) {
-                if (badge) badge.textContent = newPriority;
-                if (row) row.classList.add("hl-local");
-                flashRow(row);
-                showToast("\u25cf priority updated to " + newPriority);
-              }
-            })
-            .catch(function() {});
-          });
-        });
-      });
-    }
 
     /* ---- Authenticated toggle ---- */
     if (isAuth && !isRegistryView) {

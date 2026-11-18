@@ -1240,6 +1240,90 @@ class NostrProtocolAndClaimTest(TestCase):
         self.assertEqual(v1.priority, 2)
         self.assertEqual(v2.priority, 3)
 
+    def test_batch_reorder_move_to_top_preserves_every_vote(self):
+        first = Creator.objects.create(name="Registry First")
+        second = Creator.objects.create(name="Registry Second")
+        third = Creator.objects.create(name="Registry Third")
+        for priority, creator in enumerate((first, second, third), start=1):
+            CuratorVote.objects.create(
+                user=self.user, creator=creator, priority=priority
+            )
+
+        # One-click crown: move the last creator straight to #1.
+        resp = self.client.post(
+            reverse("core:batch_reorder_registry"),
+            json.dumps({"order": [str(third.pk), str(first.pk), str(second.pk)]}),
+            content_type="application/json",
+        )
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertTrue(data["valid"])
+        self.assertEqual(data["count"], 3)
+
+        priorities = {
+            v.creator_id: v.priority
+            for v in CuratorVote.objects.filter(user=self.user)
+        }
+        self.assertEqual(CuratorVote.objects.filter(user=self.user).count(), 3)
+        self.assertEqual(
+            priorities,
+            {third.pk: 1, first.pk: 2, second.pk: 3},
+        )
+        self.assertEqual(sorted(priorities.values()), [1, 2, 3])
+
+    def test_batch_reorder_splice_to_arbitrary_index(self):
+        creators = [
+            Creator.objects.create(name=f"Splice Seat {i}") for i in range(1, 5)
+        ]
+        for priority, creator in enumerate(creators, start=1):
+            CuratorVote.objects.create(
+                user=self.user, creator=creator, priority=priority
+            )
+
+        # Splice the fourth creator into slot #2: A, D, B, C.
+        a, b, c, d = creators
+        resp = self.client.post(
+            reverse("core:batch_reorder_registry"),
+            json.dumps({"order": [str(x.pk) for x in (a, d, b, c)]}),
+            content_type="application/json",
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertTrue(resp.json()["valid"])
+
+        priorities = {
+            v.creator_id: v.priority
+            for v in CuratorVote.objects.filter(user=self.user)
+        }
+        self.assertEqual(CuratorVote.objects.filter(user=self.user).count(), 4)
+        self.assertEqual(
+            priorities,
+            {a.pk: 1, d.pk: 2, b.pk: 3, c.pk: 4},
+        )
+        self.assertEqual(sorted(priorities.values()), [1, 2, 3, 4])
+
+    def test_batch_reorder_partial_payload_still_normalizes_all_votes(self):
+        creators = [
+            Creator.objects.create(name=f"Partial Seat {i}") for i in range(1, 4)
+        ]
+        for priority, creator in enumerate(creators, start=1):
+            CuratorVote.objects.create(
+                user=self.user, creator=creator, priority=priority
+            )
+
+        # A payload naming only one creator must not leave the others stale.
+        resp = self.client.post(
+            reverse("core:batch_reorder_registry"),
+            json.dumps({"order": [str(creators[2].pk)]}),
+            content_type="application/json",
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.json()["count"], 3)
+
+        votes = list(CuratorVote.objects.filter(user=self.user).order_by("priority"))
+        self.assertEqual(len(votes), 3)
+        self.assertEqual([v.priority for v in votes], [1, 2, 3])
+        self.assertEqual(votes[0].creator_id, creators[2].pk)
+
     def test_export_format_nostr_30024(self):
         CuratorVote.objects.create(user=self.user, creator=self.creator, priority=1)
         resp = self.client.get(reverse("core:export_registry") + "?format=nostr_30024")
@@ -1278,6 +1362,42 @@ class NostrProtocolAndClaimTest(TestCase):
         self.assertEqual(exp_resp.status_code, 200)
         exp_data = exp_resp.json()
         self.assertEqual(exp_data["registry"][0]["avatar_blossom_hash"], "a" * 64)
+
+
+class RegistryReorderUITest(TestCase):
+    @override_settings(CLAR_BASE_DOMAIN="clar.iyou.me")
+    def test_registry_view_renders_full_rank_control_cluster(self):
+        user = UserModel.objects.create_user("did:key:registry-ui")
+        first = Creator.objects.create(name="UI First")
+        second = Creator.objects.create(name="UI Second")
+        CuratorVote.objects.create(user=user, creator=first, priority=1)
+        CuratorVote.objects.create(user=user, creator=second, priority=2)
+        self.client.force_login(user)
+
+        resp = self.client.get(reverse("core:leaderboard") + "?view=registry")
+        self.assertEqual(resp.status_code, 200)
+        html = resp.content.decode("utf-8")
+        for marker in (
+            "data-drag-handle",
+            "cursor-grab active:cursor-grabbing",
+            "data-rank-pill",
+            "data-reorder-dir=\"up\"",
+            "data-reorder-dir=\"down\"",
+            "data-move-top",
+            "★ #1",
+            "registry_reorder.js",
+        ):
+            self.assertIn(marker, html)
+
+    @override_settings(CLAR_BASE_DOMAIN="clar.iyou.me")
+    def test_anonymous_registry_view_renders_same_rank_controls(self):
+        Creator.objects.create(name="Anonymous Entry")
+        resp = self.client.get(reverse("core:leaderboard") + "?view=registry")
+        self.assertEqual(resp.status_code, 200)
+        html = resp.content.decode("utf-8")
+        self.assertIn("data-drag-handle", html)
+        self.assertIn("data-rank-pill", html)
+        self.assertIn("data-move-top", html)
 
 
 class CuratorPublicRosterViewTest(TestCase):
