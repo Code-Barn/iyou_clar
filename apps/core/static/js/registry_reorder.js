@@ -3,17 +3,14 @@
  *
  * A "unit" is a visible creator row plus the drawer-panel row that immediately
  * follows it. Every operation moves that pair atomically, repaints the rank UI
- * optimistically, and then persists the full ordered UUID array (server-side
- * for authenticated curators, localStorage for the anonymous registry).
+ * optimistically, and then persists the full ordered UUID array server-side.
+ * Curation is authenticated-only; guests get a read-only ledger.
  */
-function initRegistryReorder(csrfToken, showToast, flashRow, options) {
+function initRegistryReorder(csrfToken, showToast, flashRow) {
   var tbody = document.querySelector('#leaderboard tbody');
   if (!tbody) return;
 
-  options = options || {};
-  var anonymous = !!options.anonymous;
-  var storageKey = options.storageKey || 'clar_my_registry_order';
-  var endpoint = options.endpoint || '/registry/reorder/';
+  var endpoint = '/registry/reorder/';
 
   function creatorRows() {
     return Array.prototype.slice.call(
@@ -95,15 +92,6 @@ function initRegistryReorder(csrfToken, showToast, flashRow, options) {
   function persist(movedRow) {
     var order = creatorRows().map(function(r) { return r.dataset.creatorId; });
 
-    if (anonymous) {
-      try {
-        localStorage.setItem(storageKey, JSON.stringify(order));
-      } catch (e) { /* storage unavailable */ }
-      if (typeof showToast === 'function') showToast('\u2713 Rank order saved');
-      if (movedRow && typeof flashRow === 'function') flashRow(movedRow);
-      return Promise.resolve(true);
-    }
-
     return fetch(endpoint, {
       method: 'POST',
       headers: {
@@ -128,7 +116,7 @@ function initRegistryReorder(csrfToken, showToast, flashRow, options) {
    * Move a creator row (and its paired drawer) to a 0-based destination index.
    * Destination is clamped to the visible row range.
    */
-  function relocate(row, toIndex, silent) {
+  function relocate(row, toIndex) {
     if (!row) return;
     var rows = creatorRows();
     var from = rows.indexOf(row);
@@ -146,7 +134,7 @@ function initRegistryReorder(csrfToken, showToast, flashRow, options) {
     if (drawer) tbody.insertBefore(drawer, row.nextSibling);
 
     rerank();
-    if (!silent) persist(row);
+    persist(row);
   }
 
   function moveUp(cid) {
@@ -283,18 +271,4 @@ function initRegistryReorder(csrfToken, showToast, flashRow, options) {
 
   /* ---- Initial state ---- */
   rerank();
-
-  if (anonymous) {
-    // Restore a previously saved anonymous order without re-persisting it.
-    var saved = [];
-    try { saved = JSON.parse(localStorage.getItem(storageKey) || '[]'); }
-    catch (e) { saved = []; }
-    if (Array.isArray(saved)) {
-      saved.forEach(function(cid, idx) {
-        var row = rowFor(cid);
-        if (row) relocate(row, idx, true);
-      });
-    }
-    rerank();
-  }
 }

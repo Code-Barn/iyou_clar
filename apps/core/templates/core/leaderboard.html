@@ -153,7 +153,7 @@
           {% if active_view == "registry" %}
             <th class="px-3 py-3 text-center w-20" title="Drag ⋮⋮, click a rank pill to jump, or use ▲ / ▼ / ★ #1">Rank / Reorder</th>
           {% else %}
-            <th class="px-3 py-3 text-center w-12">{% if is_authenticated %}✓{% endif %}</th>
+            <th class="px-3 py-3 text-center w-12" title="{% if is_authenticated %}Your vote{% else %}Sign in via iyou_idp to curate{% endif %}">{% if is_authenticated %}✓{% else %}🔒{% endif %}</th>
           {% endif %}
           <th class="px-3 py-3">Creator</th>
           <th class="px-3 py-3 min-w-[130px]">Metrics</th>
@@ -218,13 +218,18 @@
           </td>
           {% else %}
           <td class="checkbox-cell px-3 py-3 text-center">
+            {% if is_authenticated %}
             <input
               type="checkbox"
-              class="vote-checkbox w-4 h-4 rounded accent-emerald-500 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+              class="vote-checkbox w-4 h-4 rounded accent-emerald-500 cursor-pointer"
               data-creator-id="{{ c.id }}"
               {% if c.checked %}checked{% endif %}
-              {% if not is_authenticated %}disabled{% endif %}
             >
+            {% else %}
+            <a href="{% url 'oidc_authentication_init' %}"
+               class="inline-flex items-center justify-center w-5 h-5 rounded border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 text-slate-400 dark:text-slate-500 text-[10px] transition-colors hover:text-emerald-600 dark:hover:text-emerald-400"
+               title="Sign in via iyou_idp to curate" aria-label="Sign in to curate">🔒</a>
+            {% endif %}
           </td>
           {% endif %}
           <td class="px-3 py-3">
@@ -904,11 +909,8 @@
       row.classList.add("flash-row");
     }
 
-    if (isRegistryView) {
-      initRegistryReorder(csrfToken, showToast, flashRow, {
-        anonymous: !isAuth,
-        storageKey: "clar_my_registry_order"
-      });
+    if (isAuth && isRegistryView) {
+      initRegistryReorder(csrfToken, showToast, flashRow);
     }
 
     if (isAuth && typeof initSmartScout === "function") {
@@ -1206,34 +1208,6 @@
               cb.checked = !checked;
             });
           });
-        });
-      });
-    } else if (!isAuth) {
-      /* ---- Anonymous localStorage ---- */
-      var lsKey = "clar_my_registry";
-      var localVotes = JSON.parse(localStorage.getItem(lsKey) || "[]");
-
-      document.querySelectorAll(".vote-checkbox").forEach(function(cb) {
-        var creatorId = cb.dataset.creatorId;
-        if (localVotes.indexOf(creatorId) !== -1) {
-          cb.checked = true;
-          var row = cb.closest("tr");
-          if (row) row.classList.add("hl-local", "bg-emerald-500/10", "dark:bg-emerald-950/20");
-        }
-        cb.disabled = false;
-        cb.addEventListener("change", function() {
-          var cid = this.dataset.creatorId;
-          var row = this.closest("tr");
-          localVotes = JSON.parse(localStorage.getItem(lsKey) || "[]");
-          if (this.checked) {
-            if (localVotes.indexOf(cid) === -1) localVotes.push(cid);
-            if (row) row.classList.add("hl-local", "bg-emerald-500/10", "dark:bg-emerald-950/20");
-          } else {
-            localVotes = localVotes.filter(function(v) { return v !== cid; });
-            if (row) row.classList.remove("hl-local", "bg-emerald-500/10", "dark:bg-emerald-950/20");
-          }
-          localStorage.setItem(lsKey, JSON.stringify(localVotes));
-          flashRow(row);
         });
       });
     }

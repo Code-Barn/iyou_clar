@@ -1390,14 +1390,45 @@ class RegistryReorderUITest(TestCase):
             self.assertIn(marker, html)
 
     @override_settings(CLAR_BASE_DOMAIN="clar.iyou.me")
-    def test_anonymous_registry_view_renders_same_rank_controls(self):
+    def test_anonymous_registry_view_redirects_to_login(self):
         Creator.objects.create(name="Anonymous Entry")
         resp = self.client.get(reverse("core:leaderboard") + "?view=registry")
+        self.assertEqual(resp.status_code, 302)
+        self.assertEqual(resp["Location"], reverse("oidc_authentication_init"))
+
+    @override_settings(CLAR_BASE_DOMAIN="clar.iyou.me")
+    def test_anonymous_global_view_is_read_only(self):
+        Creator.objects.create(name="Public Entry")
+        resp = self.client.get(reverse("core:leaderboard"))
         self.assertEqual(resp.status_code, 200)
         html = resp.content.decode("utf-8")
-        self.assertIn("data-drag-handle", html)
-        self.assertIn("data-rank-pill", html)
-        self.assertIn("data-move-top", html)
+
+        # Public discovery & browsing remain fully accessible.
+        self.assertContains(resp, "[ 🌐 Global ]")
+        self.assertContains(resp, "[ 🔥 Velocity ]")
+        self.assertContains(resp, "[ 👥 Curators ]")
+        self.assertContains(resp, "Public Entry")
+        self.assertIn("registry-search-input", html)
+
+        # Curation affordances are gone; guests get a sign-in lock instead.
+        self.assertNotIn("data-drag-handle", html)
+        self.assertNotIn("data-rank-pill", html)
+        self.assertNotIn("data-move-top", html)
+        self.assertNotIn('class="vote-checkbox', html)
+        self.assertNotIn("clar_my_registry", html)
+        self.assertIn("Sign in via iyou_idp to curate", html)
+        self.assertNotIn("⭐ My Registry", html)
+
+    @override_settings(CLAR_BASE_DOMAIN="clar.iyou.me")
+    def test_authenticated_view_exposes_curation_controls(self):
+        user = UserModel.objects.create_user("did:key:nav-auth")
+        Creator.objects.create(name="Curator Entry")
+        self.client.force_login(user)
+
+        resp = self.client.get(reverse("core:leaderboard"))
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "⭐ My Registry")
+        self.assertIn('class="vote-checkbox', resp.content.decode("utf-8"))
 
 
 class CuratorPublicRosterViewTest(TestCase):

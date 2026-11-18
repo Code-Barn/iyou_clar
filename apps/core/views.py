@@ -172,6 +172,12 @@ def _build_annotated_queryset(
 class LeaderboardView(TemplateView):
     template_name = "core/leaderboard.html"
 
+    def get(self, request, *args, **kwargs):
+        # Curation is authenticated-only; the public ledger stays read-only.
+        if request.GET.get("view") == "registry" and not request.user.is_authenticated:
+            return redirect(settings.LOGIN_URL)
+        return super().get(request, *args, **kwargs)
+
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
 
