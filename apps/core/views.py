@@ -12,6 +12,7 @@ from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.paginator import Paginator
 from django.db import transaction
 from django.db.models import (
+    Avg,
     Count,
     ExpressionWrapper,
     F,
@@ -22,6 +23,7 @@ from django.db.models import (
     Q,
     Value,
 )
+from django.db.models.functions import Coalesce
 from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -103,6 +105,17 @@ def _build_annotated_queryset(
         total_regional_votes=Count("votes", filter=total_filter, distinct=True),
         num_one_placements=Count("votes", filter=one_filter, distinct=True),
         vote_count=Count("votes", distinct=True),
+        # Personal registry rank: mean priority of the votes counted in this
+        # footprint (NULL priorities are ignored by AVG). NULL when no counted
+        # vote carries an explicit priority.
+        avg_ranked_priority=Avg("votes__priority", filter=total_filter),
+        # Ascending sort key: lower = preferred earlier; unranked (NULL) votes
+        # coalesce to 999.0 so they sort after every explicitly ranked creator.
+        sort_priority=Coalesce(
+            Avg("votes__priority", filter=total_filter),
+            Value(999.0, output_field=FloatField()),
+            output_field=FloatField(),
+        ),
     ).annotate(
         dominance_ratio=ExpressionWrapper(
             F("num_one_placements") * Value(1.0)
@@ -132,15 +145,26 @@ def _build_annotated_queryset(
     elif sort == "dominance":
         qs = qs.order_by(
             F("dominance_ratio").desc(nulls_last=True),
+            "sort_priority",
             "-total_regional_votes",
             "name",
         )
     elif sort == "velocity":
         qs = qs.order_by("-vote_count", "-total_regional_votes", "name")
     elif sort == "top_slots":
-        qs = qs.order_by("-num_one_placements", "-total_regional_votes", "name")
+        qs = qs.order_by(
+            "-num_one_placements",
+            "sort_priority",
+            "-total_regional_votes",
+            "name",
+        )
     else:  # default "total"
-        qs = qs.order_by("-total_regional_votes", "-conviction_score", "name")
+        qs = qs.order_by(
+            "-total_regional_votes",
+            "-num_one_placements",
+            "sort_priority",
+            "name",
+        )
 
     return qs.distinct()
 
@@ -405,6 +429,11 @@ class LeaderboardView(TemplateView):
                 "num_one_placements": getattr(c, "num_one_placements", 0),
                 "dominance_ratio": getattr(c, "dominance_ratio", None),
                 "conviction_score": getattr(c, "conviction_score", 0),
+                "avg_priority": (
+                    round(c.avg_ranked_priority, 1)
+                    if getattr(c, "avg_ranked_priority", None) is not None
+                    else None
+                ),
                 "checked": c.pk in user_votes,
                 "priority": (
                     user_vote_map.get(c.pk, {}).get("priority")

@@ -631,6 +631,54 @@ class AnnotationSortDispatchTest(TestCase):
         self.assertGreater(results[0].total_regional_votes, 0)
 
     @override_settings(CLAR_BASE_DOMAIN="clar.iyou.me")
+    def test_global_leaderboard_breaks_vote_ties_by_average_priority(self):
+        # Both creators have identical totals (2) and identical #1 counts (0).
+        # Alphabetically "Aardvark Band" would win the legacy name tie-breaker,
+        # but its mean personal rank (#5) is worse than "Zebra Collective" (#2).
+        aardvark = Creator.objects.create(name="Aardvark Band")
+        zebra = Creator.objects.create(name="Zebra Collective")
+        u1 = UserModel.objects.create_user("did:key:avg-rank-u1")
+        u2 = UserModel.objects.create_user("did:key:avg-rank-u2")
+        for user in (u1, u2):
+            CuratorVote.objects.create(user=user, creator=aardvark, priority=5)
+            CuratorVote.objects.create(user=user, creator=zebra, priority=2)
+
+        qs = _build_annotated_queryset(
+            locality={"country": None, "state": None, "locality": None},
+            sort="total",
+        )
+        results = list(qs)
+        self.assertEqual(len(results), 2)
+
+        zebra_row = next(r for r in results if r.pk == zebra.pk)
+        aardvark_row = next(r for r in results if r.pk == aardvark.pk)
+
+        # The higher-priority sort keys are genuinely tied.
+        self.assertEqual(
+            zebra_row.total_regional_votes, aardvark_row.total_regional_votes
+        )
+        self.assertEqual(
+            zebra_row.num_one_placements, aardvark_row.num_one_placements
+        )
+        self.assertEqual(zebra_row.num_one_placements, 0)
+
+        # Average personal-list placement is annotated for display.
+        self.assertEqual(zebra_row.avg_ranked_priority, 2.0)
+        self.assertEqual(aardvark_row.avg_ranked_priority, 5.0)
+
+        # The better average rank (#2 < #5) wins despite the alphabetical
+        # disadvantage of its name.
+        self.assertEqual(results[0].pk, zebra.pk)
+        self.assertEqual(results[1].pk, aardvark.pk)
+
+        # The rounded average is serialized into context and rendered as "Avg #".
+        resp = self.client.get(reverse("core:leaderboard") + "?sort=total")
+        ctx_by_name = {c["name"]: c for c in resp.context["creators"]}
+        self.assertEqual(ctx_by_name["Zebra Collective"]["avg_priority"], 2.0)
+        self.assertEqual(ctx_by_name["Aardvark Band"]["avg_priority"], 5.0)
+        self.assertContains(resp, "Avg #2.0")
+
+    @override_settings(CLAR_BASE_DOMAIN="clar.iyou.me")
     def test_geo_annotation_filters_region(self):
         c1 = Creator.objects.create(name="Local Creator")
         c2 = Creator.objects.create(name="Other Creator")
