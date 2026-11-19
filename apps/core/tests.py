@@ -1383,7 +1383,10 @@ class RegistryReorderUITest(TestCase):
             "data-rank-pill",
             "data-reorder-dir=\"up\"",
             "data-reorder-dir=\"down\"",
-            "data-move-top",
+            "data-set-tier=\"crown\"",
+            "data-set-tier=\"top\"",
+            "data-set-tier=\"mid\"",
+            "data-set-tier=\"unranked\"",
             "★ #1",
             "registry_reorder.js",
         ):
@@ -1413,7 +1416,7 @@ class RegistryReorderUITest(TestCase):
         # Curation affordances are gone; guests get a sign-in lock instead.
         self.assertNotIn("data-drag-handle", html)
         self.assertNotIn("data-rank-pill", html)
-        self.assertNotIn("data-move-top", html)
+        self.assertNotIn('data-set-tier="crown"', html)
         self.assertNotIn('class="vote-checkbox', html)
         self.assertNotIn("clar_my_registry", html)
         self.assertIn("Sign in via iyou_idp to curate", html)
@@ -1429,6 +1432,167 @@ class RegistryReorderUITest(TestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertContains(resp, "⭐ My Registry")
         self.assertIn('class="vote-checkbox', resp.content.decode("utf-8"))
+
+
+class RegistryTierTest(TestCase):
+    def setUp(self):
+        self.user = UserModel.objects.create_user("did:key:tier-owner")
+        self.client.force_login(self.user)
+
+    def _post_tier(self, creator, tier):
+        return self.client.post(
+            reverse("core:set_vote_tier"),
+            json.dumps({"creator_id": str(creator.pk), "tier": tier}),
+            content_type="application/json",
+        )
+
+    @override_settings(CLAR_BASE_DOMAIN="clar.iyou.me", DEBUG=True)
+    def test_new_vote_defaults_to_unranked_and_does_not_pollute_average(self):
+        ranked = Creator.objects.create(name="Ranked Creator")
+        fresh = Creator.objects.create(name="Fresh Creator")
+        CuratorVote.objects.create(user=self.user, creator=ranked, priority=2)
+
+        resp = self.client.post(
+            reverse("core:toggle_vote", args=[fresh.pk]),
+            json.dumps({}),
+            content_type="application/json",
+        )
+        self.assertEqual(resp.status_code, 200)
+        vote = CuratorVote.objects.get(user=self.user, creator=fresh)
+        self.assertIsNone(vote.priority)
+
+        qs = _build_annotated_queryset(
+            locality={"country": None, "state": None, "locality": None},
+            sort="total",
+        )
+        by_pk = {row.pk: row for row in qs}
+        self.assertEqual(by_pk[ranked.pk].avg_ranked_priority, 2.0)
+        self.assertIsNone(by_pk[fresh.pk].avg_ranked_priority)
+        # Unranked still counts as a full +1 global vote.
+        self.assertEqual(by_pk[fresh.pk].total_regional_votes, 1)
+
+    @override_settings(CLAR_BASE_DOMAIN="clar.iyou.me")
+    def test_set_tier_crown_demotes_previous_number_one(self):
+        first = Creator.objects.create(name="Crown First")
+        second = Creator.objects.create(name="Crown Second")
+        CuratorVote.objects.create(user=self.user, creator=first, priority=1)
+        CuratorVote.objects.create(user=self.user, creator=second, priority=5)
+
+        resp = self._post_tier(second, "crown")
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertTrue(data["valid"])
+        self.assertEqual(data["priority"], 1)
+        self.assertEqual(data["tier_label"], "★ #1 Pick")
+
+        self.assertEqual(
+            CuratorVote.objects.get(user=self.user, creator=first).priority, 2
+        )
+        self.assertEqual(
+            CuratorVote.objects.get(user=self.user, creator=second).priority, 1
+        )
+
+    @override_settings(CLAR_BASE_DOMAIN="clar.iyou.me")
+    def test_set_tier_top_mid_and_unranked_share_buckets(self):
+        creators = [
+            Creator.objects.create(name=f"Bucket {i}") for i in range(1, 5)
+        ]
+        for creator in creators:
+            CuratorVote.objects.create(user=self.user, creator=creator, priority=None)
+
+        for creator in creators[:2]:
+            resp = self._post_tier(creator, "top")
+            self.assertEqual(resp.json()["priority"], 2)
+            self.assertEqual(resp.json()["tier_label"], "Top Tier")
+        for creator in creators[2:]:
+            resp = self._post_tier(creator, "mid")
+            self.assertEqual(resp.json()["priority"], 5)
+            self.assertEqual(resp.json()["tier_label"], "Mid Tier")
+
+        self.assertEqual(
+            CuratorVote.objects.filter(user=self.user, priority=2).count(), 2
+        )
+        self.assertEqual(
+            CuratorVote.objects.filter(user=self.user, priority=5).count(), 2
+        )
+
+        resp = self._post_tier(creators[3], "unranked")
+        self.assertIsNone(resp.json()["priority"])
+        self.assertEqual(resp.json()["tier_label"], "Unranked")
+        self.assertEqual(
+            CuratorVote.objects.filter(user=self.user, priority__isnull=True).count(), 1
+        )
+
+    @override_settings(CLAR_BASE_DOMAIN="clar.iyou.me")
+    def test_set_tier_explicit_priority_and_validation(self):
+        crowned = Creator.objects.create(name="Explicit Crown")
+        target = Creator.objects.create(name="Explicit Target")
+        CuratorVote.objects.create(user=self.user, creator=crowned, priority=1)
+        CuratorVote.objects.create(user=self.user, creator=target, priority=None)
+
+        resp = self._post_tier(target, 3)
+        self.assertEqual(resp.json()["priority"], 3)
+        self.assertEqual(resp.json()["tier_label"], "#3")
+
+        resp = self._post_tier(target, "nonsense")
+        self.assertEqual(resp.status_code, 400)
+        self.assertFalse(resp.json()["valid"])
+
+    @override_settings(CLAR_BASE_DOMAIN="clar.iyou.me")
+    def test_ranked_ids_reorder_leaves_unranked_pool_null(self):
+        podium = [
+            Creator.objects.create(name=f"Podium {i}") for i in range(1, 4)
+        ]
+        pool = [
+            Creator.objects.create(name=f"Pool {i}") for i in range(1, 3)
+        ]
+        for index, creator in enumerate(podium, start=1):
+            CuratorVote.objects.create(user=self.user, creator=creator, priority=index)
+        for creator in pool:
+            CuratorVote.objects.create(user=self.user, creator=creator, priority=None)
+
+        resp = self.client.post(
+            reverse("core:batch_reorder_registry"),
+            json.dumps({"ranked_ids": [
+                str(podium[2].pk), str(podium[0].pk), str(podium[1].pk)
+            ]}),
+            content_type="application/json",
+        )
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertTrue(data["valid"])
+        self.assertEqual(data["count"], 3)
+
+        priorities = {
+            vote.creator_id: vote.priority
+            for vote in CuratorVote.objects.filter(user=self.user)
+        }
+        self.assertEqual(priorities[podium[2].pk], 1)
+        self.assertEqual(priorities[podium[0].pk], 2)
+        self.assertEqual(priorities[podium[1].pk], 3)
+        for creator in pool:
+            self.assertIsNone(priorities[creator.pk])
+
+    @override_settings(CLAR_BASE_DOMAIN="clar.iyou.me")
+    def test_registry_view_orders_podium_first_and_renders_unranked_divider(self):
+        crowned = Creator.objects.create(name="Crowned Entry")
+        top = Creator.objects.create(name="Top Entry")
+        pool = Creator.objects.create(name="Pool Entry")
+        CuratorVote.objects.create(user=self.user, creator=crowned, priority=1)
+        CuratorVote.objects.create(user=self.user, creator=top, priority=2)
+        CuratorVote.objects.create(user=self.user, creator=pool, priority=None)
+
+        resp = self.client.get(reverse("core:leaderboard") + "?view=registry")
+        self.assertEqual(resp.status_code, 200)
+        creators = resp.context["creators"]
+        self.assertEqual(
+            [c["name"] for c in creators[:2]], ["Crowned Entry", "Top Entry"]
+        )
+        self.assertEqual(creators[-1]["name"], "Pool Entry")
+        self.assertTrue(creators[-1]["show_unranked_divider"])
+        self.assertEqual(resp.context["registry_unranked_count"], 1)
+        self.assertContains(resp, "Unranked Roster (1)")
+        self.assertContains(resp, 'data-section-divider="unranked"')
 
 
 class CuratorPublicRosterViewTest(TestCase):

@@ -1,16 +1,18 @@
 /**
- * Priority Sequencer & Batch Reordering for iyou_clar
+ * Podium, Tier Buckets & Priority Sequencer for iyou_clar
  *
- * A "unit" is a visible creator row plus the drawer-panel row that immediately
- * follows it. Every operation moves that pair atomically, repaints the rank UI
- * optimistically, and then persists the full ordered UUID array server-side.
+ * A "unit" is a visible creator row plus the drawer-panel row that follows it.
+ * Every operation moves the pair atomically. Ranked rows persist through
+ * /registry/reorder/ ({ranked_ids: [...]}) while tier buttons use
+ * /registry/set-tier/. Unranked rows never receive a numeric priority.
  * Curation is authenticated-only; guests get a read-only ledger.
  */
 function initRegistryReorder(csrfToken, showToast, flashRow) {
   var tbody = document.querySelector('#leaderboard tbody');
   if (!tbody) return;
 
-  var endpoint = '/registry/reorder/';
+  var reorderEndpoint = '/registry/reorder/';
+  var tierEndpoint = '/registry/set-tier/';
 
   function creatorRows() {
     return Array.prototype.slice.call(
@@ -32,48 +34,88 @@ function initRegistryReorder(csrfToken, showToast, flashRow) {
     return document.getElementById('drawer-' + row.dataset.creatorId);
   }
 
-  /** Re-render every visible rank badge, crown button and stepper state. */
+  function divider() {
+    return tbody.querySelector('[data-section-divider="unranked"]');
+  }
+
+  function priorityOf(row) {
+    var raw = row.dataset.priority;
+    if (raw === undefined || raw === '' || raw === 'None') return null;
+    var value = parseInt(raw, 10);
+    return isNaN(value) ? null : value;
+  }
+
+  function isRanked(row) {
+    return priorityOf(row) !== null;
+  }
+
+  function rankedRows() {
+    return creatorRows().filter(isRanked);
+  }
+
+  function tierLabel(priority) {
+    if (priority === 1) return '\u2605 #1 Pick';
+    if (priority === 2) return 'Top Tier';
+    if (priority === 5) return 'Mid Tier';
+    if (priority === null) return 'Unranked';
+    return '#' + priority;
+  }
+
+  /** Repaint rank pills, tier highlights, stepper states and metrics. */
   function rerank() {
-    var rows = creatorRows();
-    var total = rows.length;
-    rows.forEach(function(row, idx) {
+    var ranked = rankedRows();
+    var total = ranked.length;
+
+    ranked.forEach(function(row, idx) {
+      var priority = priorityOf(row);
       var rank = idx + 1;
       row.dataset.rank = String(rank);
-      row.dataset.prevPriority = String(rank);
+      row.dataset.prevPriority = String(priority);
 
       var pill = row.querySelector('[data-rank-pill]');
       if (pill) {
-        pill.textContent = rank === 1 ? '\u2605 #1' : '#' + rank;
+        pill.textContent = priority === 1 ? '\u2605 #1' : '#' + rank;
         pill.setAttribute('aria-label', 'Rank ' + rank + ', click to change');
-        pill.title = 'Click to jump to a rank';
-        pill.classList.toggle('bg-emerald-500', rank === 1);
-        pill.classList.toggle('text-white', rank === 1);
-        pill.classList.toggle('dark:bg-emerald-500/30', rank === 1);
-        pill.classList.toggle('dark:text-emerald-200', rank === 1);
-        pill.classList.toggle('bg-slate-100', rank !== 1);
-        pill.classList.toggle('dark:bg-slate-800', rank !== 1);
-        pill.classList.toggle('text-slate-700', rank !== 1);
-        pill.classList.toggle('dark:text-slate-300', rank !== 1);
+        pill.classList.toggle('bg-emerald-500', priority === 1);
+        pill.classList.toggle('text-white', priority === 1);
+        pill.classList.toggle('dark:bg-emerald-500/30', priority === 1);
+        pill.classList.toggle('dark:text-emerald-200', priority === 1);
+        pill.classList.toggle('bg-slate-100', priority !== 1);
+        pill.classList.toggle('dark:bg-slate-800', priority !== 1);
+        pill.classList.toggle('text-slate-700', priority !== 1);
+        pill.classList.toggle('dark:text-slate-300', priority !== 1);
       }
 
-      var crown = row.querySelector('[data-move-top]');
-      if (crown) crown.classList.toggle('hidden', rank === 1);
-
       var up = row.querySelector('[data-reorder-dir="up"]');
-      if (up) up.disabled = rank === 1;
+      if (up) up.disabled = (idx === 0);
       var down = row.querySelector('[data-reorder-dir="down"]');
-      if (down) down.disabled = rank === total;
+      if (down) down.disabled = (idx === total - 1);
 
       var rankNum = row.querySelector('[data-rank-number]');
       if (rankNum) rankNum.textContent = String(rank);
-      var savedBadge = row.querySelector('[data-priority-display]');
-      if (savedBadge) savedBadge.textContent = '#' + rank;
+    });
 
-      // Keep the #1 / dominance readout in sync with the new crown holder.
+    creatorRows().forEach(function(row) {
+      var priority = priorityOf(row);
+      var badge = row.querySelector('[data-priority-display]');
+      if (badge) badge.textContent = tierLabel(priority);
+
+      row.querySelectorAll('[data-set-tier]').forEach(function(btn) {
+        var key = btn.dataset.setTier;
+        var active =
+          (key === 'crown' && priority === 1) ||
+          (key === 'top' && priority === 2) ||
+          (key === 'mid' && priority === 5) ||
+          (key === 'unranked' && priority === null);
+        btn.classList.toggle('tier-active', active);
+        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      });
+
+      // Keep the #1 / dominance readout in sync with the crown holder.
       var numOnes = parseInt(row.dataset.numOnes || '0', 10);
       var totalRegional = parseInt(row.dataset.totalRegional || '0', 10);
       var wasOne = (row.dataset.wasOne === 'true');
-      var isOne = rank === 1;
+      var isOne = priority === 1;
       if (wasOne && !isOne) numOnes = Math.max(0, numOnes - 1);
       else if (!wasOne && isOne) numOnes += 1;
       row.dataset.wasOne = isOne ? 'true' : 'false';
@@ -88,21 +130,33 @@ function initRegistryReorder(csrfToken, showToast, flashRow) {
     });
   }
 
-  /** Persist the complete order; highlight + toast on success. */
-  function persist(movedRow) {
-    var order = creatorRows().map(function(r) { return r.dataset.creatorId; });
+  function moveUnit(row, beforeNode) {
+    if (!row) return;
+    var drawer = drawerFor(row);
+    if (drawer && drawer.parentNode === tbody) tbody.removeChild(drawer);
+    if (row.parentNode === tbody) tbody.removeChild(row);
+    tbody.insertBefore(row, beforeNode || null);
+    if (drawer) tbody.insertBefore(drawer, row.nextSibling);
+  }
 
-    return fetch(endpoint, {
+  /** Persist only the explicitly ranked/podium UUIDs; unranked stay NULL. */
+  function persistRanked(movedRow) {
+    var rankedIds = rankedRows().map(function(r) { return r.dataset.creatorId; });
+    return fetch(reorderEndpoint, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         'X-CSRFToken': csrfToken
       },
-      body: JSON.stringify({ order: order })
+      body: JSON.stringify({ ranked_ids: rankedIds })
     })
     .then(function(r) { return r.json(); })
     .then(function(data) {
       if (data.valid) {
+        rankedRows().forEach(function(row, idx) {
+          row.dataset.priority = String(idx + 1);
+        });
+        rerank();
         if (typeof showToast === 'function') showToast('\u2713 Rank order saved');
         if (movedRow && typeof flashRow === 'function') flashRow(movedRow);
         return true;
@@ -112,59 +166,116 @@ function initRegistryReorder(csrfToken, showToast, flashRow) {
     .catch(function() { return false; });
   }
 
-  /**
-   * Move a creator row (and its paired drawer) to a 0-based destination index.
-   * Destination is clamped to the visible row range.
-   */
-  function relocate(row, toIndex) {
+  /** Optimistically assign a tier, then persist through the tier endpoint. */
+  function setTier(cid, tier, movedRow) {
+    var row = rowFor(cid);
     if (!row) return;
-    var rows = creatorRows();
-    var from = rows.indexOf(row);
+    var target = tier === 'crown' ? 1
+      : tier === 'top' ? 2
+      : tier === 'mid' ? 5
+      : null;
+
+    if (target === 1) {
+      creatorRows().forEach(function(r) {
+        if (r !== row && priorityOf(r) === 1) r.dataset.priority = '2';
+      });
+    }
+    row.dataset.priority = (target === null) ? 'None' : String(target);
+
+    var others = rankedRows().filter(function(r) { return r !== row; });
+    if (target === 1) {
+      moveUnit(row, others[0] || divider());
+    } else if (target === null) {
+      moveUnit(row, null);
+    } else {
+      var last = others[others.length - 1];
+      if (last) {
+        var lastDrawer = drawerFor(last);
+        moveUnit(row, lastDrawer ? lastDrawer.nextSibling : last.nextSibling);
+      } else {
+        moveUnit(row, divider());
+      }
+    }
+    rerank();
+    if (movedRow && typeof flashRow === 'function') flashRow(movedRow);
+
+    return fetch(tierEndpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-CSRFToken': csrfToken
+      },
+      body: JSON.stringify({ creator_id: cid, tier: tier })
+    })
+    .then(function(r) { return r.json(); })
+    .then(function(data) {
+      if (data.valid) {
+        row.dataset.priority = (data.priority === null)
+          ? 'None' : String(data.priority);
+        rerank();
+        if (typeof showToast === 'function') {
+          showToast('\u2713 ' + data.tier_label + ' saved');
+        }
+        if (typeof flashRow === 'function') flashRow(row);
+        return true;
+      }
+      return false;
+    })
+    .catch(function() { return false; });
+  }
+
+  /** Move a ranked row (and its drawer) to a 0-based podium index. */
+  function relocate(row, toIndex) {
+    if (!row || !isRanked(row)) return;
+    var ranked = rankedRows();
+    var from = ranked.indexOf(row);
     if (from === -1) return;
-    toIndex = Math.max(0, Math.min(rows.length - 1, toIndex));
+    toIndex = Math.max(0, Math.min(ranked.length - 1, toIndex));
     if (from === toIndex) return;
 
     var drawer = drawerFor(row);
     if (drawer && drawer.parentNode === tbody) tbody.removeChild(drawer);
     if (row.parentNode === tbody) tbody.removeChild(row);
 
-    rows = creatorRows();
-    var before = rows[toIndex] || null;
-    tbody.insertBefore(row, before);
+    ranked = rankedRows();
+    tbody.insertBefore(row, ranked[toIndex] || divider());
     if (drawer) tbody.insertBefore(drawer, row.nextSibling);
 
     rerank();
-    persist(row);
+    persistRanked(row);
   }
 
   function moveUp(cid) {
     var row = rowFor(cid);
-    if (row) relocate(row, creatorRows().indexOf(row) - 1);
+    if (row) relocate(row, rankedRows().indexOf(row) - 1);
   }
 
   function moveDown(cid) {
     var row = rowFor(cid);
-    if (row) relocate(row, creatorRows().indexOf(row) + 1);
+    if (row) relocate(row, rankedRows().indexOf(row) + 1);
   }
 
   function moveToTop(cid) {
-    relocate(rowFor(cid), 0);
+    setTier(cid, 'crown');
   }
 
-  /** Jump to a 1-based slot (clamped to 1..N). */
+  /** Jump to a 1-based slot on the ranked podium. */
   function moveToIndex(cid, oneBased) {
+    var row = rowFor(cid);
     var target = parseInt(oneBased, 10);
-    if (isNaN(target)) return;
-    relocate(rowFor(cid), target - 1);
+    if (!row || isNaN(target)) return;
+    if (!isRanked(row)) setTier(cid, 'top');
+    relocate(row, target - 1);
   }
 
-  // Public API (also handy for keyboard/automation hooks).
+  // Public API (keyboard/automation hooks).
   window.moveUp = moveUp;
   window.moveDown = moveDown;
   window.moveToTop = moveToTop;
   window.moveToIndex = moveToIndex;
+  window.setRegistryTier = setTier;
 
-  /* ---- Stepper + crown controls ---- */
+  /* ---- Steppers ---- */
   tbody.querySelectorAll('[data-reorder-dir]').forEach(function(btn) {
     btn.addEventListener('click', function(e) {
       e.preventDefault();
@@ -176,21 +287,22 @@ function initRegistryReorder(csrfToken, showToast, flashRow) {
     });
   });
 
-  tbody.querySelectorAll('[data-move-top]').forEach(function(btn) {
+  /* ---- One-tap tier / crown / unrank ---- */
+  tbody.querySelectorAll('[data-set-tier]').forEach(function(btn) {
     btn.addEventListener('click', function(e) {
       e.preventDefault();
       e.stopPropagation();
       var row = this.closest('tr.creator-row');
-      if (row) moveToTop(row.dataset.creatorId);
+      if (row) setTier(row.dataset.creatorId, this.dataset.setTier, row);
     });
   });
 
-  /* ---- Click-to-jump rank pill ---- */
+  /* ---- Click-to-jump rank pill (ranked rows only) ---- */
   function beginRankEdit(pill) {
     var row = pill.closest('tr.creator-row');
-    if (!row || row.querySelector('input.rank-jump-input')) return;
-    var total = creatorRows().length;
-    var current = parseInt(row.dataset.rank, 10) || 1;
+    if (!row || !isRanked(row) || row.querySelector('input.rank-jump-input')) return;
+    var total = rankedRows().length;
+    var current = rankedRows().indexOf(row) + 1;
 
     var input = document.createElement('input');
     input.type = 'number';
@@ -260,12 +372,46 @@ function initRegistryReorder(csrfToken, showToast, flashRow) {
     row.addEventListener('drop', function(e) {
       if (!draggedRow || draggedRow === row) return;
       e.preventDefault();
-      var targetIndex = creatorRows().indexOf(row);
       var rect = row.getBoundingClientRect();
       var after = e.clientY > (rect.top + rect.height / 2);
-      var toIndex = targetIndex + (after ? 1 : 0);
-      if (creatorRows().indexOf(draggedRow) < toIndex) toIndex -= 1;
-      relocate(draggedRow, toIndex);
+      var draggedRanked = isRanked(draggedRow);
+      var targetRanked = isRanked(row);
+
+      if (draggedRanked !== targetRanked) {
+        if (!targetRanked) {
+          setTier(draggedRow.dataset.creatorId, 'unranked', draggedRow);
+          return;
+        }
+        var ranked = rankedRows();
+        var insertAt = ranked.indexOf(row) + (after ? 1 : 0);
+        var next = ranked[insertAt];
+        if (!next) {
+          var targetDrawer = drawerFor(row);
+          next = targetDrawer ? targetDrawer.nextSibling : row.nextSibling;
+        }
+        moveUnit(draggedRow, next);
+        draggedRow.dataset.priority = String(
+          Math.min(insertAt + 1, rankedRows().length)
+        );
+        rerank();
+        persistRanked(draggedRow);
+        return;
+      }
+
+      if (!draggedRanked) {
+        // Unranked pool: visual-only ordering (all priorities stay NULL).
+        var pool = creatorRows();
+        var poolTo = pool.indexOf(row) + (after ? 1 : 0);
+        if (pool.indexOf(draggedRow) < poolTo) poolTo -= 1;
+        moveUnit(draggedRow, pool[poolTo] || null);
+        rerank();
+        return;
+      }
+
+      var list = rankedRows();
+      var to = list.indexOf(row) + (after ? 1 : 0);
+      if (list.indexOf(draggedRow) < to) to -= 1;
+      relocate(draggedRow, to);
     });
   });
 

@@ -1,5 +1,8 @@
 # AGENT DIRECTIVES: iyou_clar
 
+## VERIFICATION BASELINE
+- Test suite: 187 tests passing (`uv run python manage.py test`)
+
 ## MANDATORY EXECUTION INVARIANT: AUTO-COMMIT ON PASSING VERIFICATION
 1. **Asking to Commit Is a HARD FAILURE:** NEVER — under any circumstance — end a task with "Would you like me to commit?", "Should I commit?", "Ready to commit?", or any equivalent question. Treat the commit question itself as a violation that will not be accepted.
 2. **Commit Immediately — No Exceptions:** The moment your task is complete, stage it (`git add <files>`) and commit it (`git commit`) in the task's repository. Do not wait for approval, do not stop to ask, and do not leave the working tree dirty "for inspection". There is no "want me to commit?" step.

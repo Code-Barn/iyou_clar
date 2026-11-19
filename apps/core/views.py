@@ -8,6 +8,7 @@ import requests
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import get_user_model
+from django.contrib.auth.decorators import login_required
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.paginator import Paginator
 from django.db import transaction
@@ -20,13 +21,16 @@ from django.db.models import (
     Func,
     IntegerField,
     Max,
+    OuterRef,
     Q,
+    Subquery,
     Value,
 )
 from django.db.models.functions import Coalesce
 from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.utils.decorators import method_decorator
 from django.utils.text import slugify
 from django.views import View
 from django.views.generic import FormView, TemplateView
@@ -70,6 +74,34 @@ def _mock_scrape_bio(url):
 
 
 PAGE_SIZE = 100
+
+
+def _clean_uuid_list(values):
+    """De-duplicate a payload list down to valid, stringified UUIDs."""
+    seen = set()
+    cleaned = []
+    for value in values or []:
+        try:
+            uuid.UUID(str(value))
+        except (TypeError, ValueError, AttributeError):
+            continue
+        creator_id = str(value)
+        if creator_id not in seen:
+            seen.add(creator_id)
+            cleaned.append(creator_id)
+    return cleaned
+
+
+def _tier_label(priority):
+    if priority == 1:
+        return "★ #1 Pick"
+    if priority == 2:
+        return "Top Tier"
+    if priority == 5:
+        return "Mid Tier"
+    if priority is None:
+        return "Unranked"
+    return f"#{priority}"
 
 
 def _geo_filter_kwargs_from_locality(locality):
@@ -206,6 +238,20 @@ class LeaderboardView(TemplateView):
             queryset = queryset.filter(
                 votes__user=self.request.user
             ).distinct()
+            # Podium / tiered rows first, then the unranked pool (newest first).
+            user_vote_qs = CuratorVote.objects.filter(
+                user=self.request.user, creator=OuterRef("pk")
+            )
+            queryset = queryset.annotate(
+                priority=Subquery(user_vote_qs.values("priority")[:1]),
+                user_vote_created=Subquery(
+                    user_vote_qs.values("created_at")[:1]
+                ),
+            ).order_by(
+                F("priority").asc(nulls_last=True),
+                "-user_vote_created",
+                "name",
+            )
 
         if self.request.user.is_authenticated:
             user_votes = set(
@@ -276,8 +322,26 @@ class LeaderboardView(TemplateView):
                     "user_supported": (user_id in supporter_ids) if user_id else False,
                 })
 
+        registry_unranked_count = 0
+        if view_mode == "registry" and self.request.user.is_authenticated:
+            registry_unranked_count = CuratorVote.objects.filter(
+                user=self.request.user, priority__isnull=True
+            ).count()
+
         creators_context = []
+        seen_unranked = False
         for c in page_obj.object_list:
+            user_priority = (
+                user_vote_map.get(c.pk, {}).get("priority")
+                if self.request.user.is_authenticated
+                else None
+            )
+            show_unranked_divider = False
+            if view_mode == "registry" and self.request.user.is_authenticated:
+                if user_priority is None and not seen_unranked:
+                    show_unranked_divider = True
+                    seen_unranked = True
+
             c_tags_map = {tag.pk: tag for tag in c.tags.all()}
             attested_tags_for_c = list(
                 SubjectTag.objects.filter(creator_attestations__creator=c).distinct()
@@ -441,10 +505,9 @@ class LeaderboardView(TemplateView):
                     else None
                 ),
                 "checked": c.pk in user_votes,
-                "priority": (
-                    user_vote_map.get(c.pk, {}).get("priority")
-                    if self.request.user.is_authenticated else None
-                ),
+                "priority": user_priority,
+                "tier_label": _tier_label(user_priority),
+                "show_unranked_divider": show_unranked_divider,
                 "preview": get_creator_preview(
                     c.social_links.select_related("platform").all()
                 ),
@@ -474,6 +537,7 @@ class LeaderboardView(TemplateView):
         ctx["active_pillar_slug"] = pillar_slug or ""
         ctx["active_sort"] = sort
         ctx["active_view"] = view_mode
+        ctx["registry_unranked_count"] = registry_unranked_count
         ctx["active_footprint"] = active_footprint
         ctx["active_lifecycle"] = lifecycle
         ctx["show_base_url"] = getattr(
@@ -545,27 +609,35 @@ class BatchReorderRegistryView(LoginRequiredMixin, View):
                 body = {}
         body.update({k: v for k, v in request.POST.items()})
 
+        ranked_ids = body.get("ranked_ids")
+        if isinstance(ranked_ids, list):
+            # Tier/podium mode: only the explicitly ranked creators receive a
+            # sequential 1..K weight. Every other vote — in particular the
+            # unranked pool — is left untouched at priority = None.
+            ranked = _clean_uuid_list(ranked_ids)
+            with transaction.atomic():
+                updated_count = 0
+                for index, creator_id in enumerate(ranked, start=1):
+                    updated_count += CuratorVote.objects.filter(
+                        user=request.user, creator_id=creator_id
+                    ).update(priority=index)
+            return JsonResponse({
+                "valid": True,
+                "count": len(ranked),
+                "updated_count": updated_count,
+                "ranked_ids": ranked,
+            })
+
         order = body.get("order")
         if not isinstance(order, list):
             return JsonResponse(
-                {"valid": False, "error": "Expected 'order' array of creator IDs."},
+                {"valid": False, "error": "Expected 'ranked_ids' or 'order' array."},
                 status=400,
             )
 
-        # Normalize to a de-duplicated, fully-qualified list so every one of the
-        # curator's votes lands on a unique 1..N priority even if the payload is
-        # partial or contains stray/duplicate identifiers.
-        seen = set()
-        normalized = []
-        for value in order:
-            try:
-                uuid.UUID(str(value))
-            except (TypeError, ValueError, AttributeError):
-                continue
-            creator_id = str(value)
-            if creator_id not in seen:
-                seen.add(creator_id)
-                normalized.append(creator_id)
+        # Legacy "order" mode: normalize every one of the curator's votes to a
+        # unique 1..N priority, appending any omitted votes at the tail.
+        normalized = _clean_uuid_list(order)
         for creator_id in (
             CuratorVote.objects.filter(user=request.user)
             .exclude(creator_id__in=normalized)
@@ -589,6 +661,80 @@ class BatchReorderRegistryView(LoginRequiredMixin, View):
                 "updated_count": updated_count,
             }
         )
+
+
+@method_decorator(login_required, name="dispatch")
+class SetVoteTierView(View):
+    """Assign a podium weight or tier bucket to one of the curator's votes."""
+
+    def post(self, request):
+        body = {}
+        if request.content_type == "application/json":
+            try:
+                body = json.loads(request.body)
+            except (ValueError, AttributeError):
+                body = {}
+        body.update({k: v for k, v in request.POST.items()})
+
+        creator_id = body.get("creator_id")
+        tier = body.get("tier")
+
+        if not creator_id:
+            return JsonResponse(
+                {"valid": False, "error": "creator_id is required."}, status=400
+            )
+        try:
+            uuid.UUID(str(creator_id))
+        except (TypeError, ValueError, AttributeError):
+            return JsonResponse(
+                {"valid": False, "error": "Invalid creator_id."}, status=400
+            )
+
+        if tier == "crown":
+            priority = 1
+        elif tier == "top":
+            priority = 2
+        elif tier == "mid":
+            priority = 5
+        elif tier == "unranked":
+            priority = None
+        else:
+            try:
+                priority = int(tier)
+            except (TypeError, ValueError):
+                return JsonResponse(
+                    {"valid": False, "error": "Invalid tier."}, status=400
+                )
+            if priority < 1:
+                return JsonResponse(
+                    {"valid": False, "error": "Explicit priority must be >= 1."},
+                    status=400,
+                )
+
+        try:
+            vote = CuratorVote.objects.get(
+                user=request.user, creator_id=creator_id
+            )
+        except CuratorVote.DoesNotExist:
+            return JsonResponse(
+                {"valid": False, "error": "Vote not found."}, status=404
+            )
+
+        with transaction.atomic():
+            if priority == 1:
+                # A single crown slot per curator: the previous #1 becomes Top.
+                CuratorVote.objects.filter(
+                    user=request.user, priority=1
+                ).exclude(pk=vote.pk).update(priority=2)
+            vote.priority = priority
+            vote.save(update_fields=["priority"])
+
+        return JsonResponse({
+            "valid": True,
+            "creator_id": str(vote.creator_id),
+            "priority": vote.priority,
+            "tier_label": _tier_label(vote.priority),
+        })
 
 
 class ExportRegistryView(LoginRequiredMixin, View):

@@ -13,6 +13,7 @@
   .flash-row { animation: flash-sync 0.6s ease-out; }
   #syncToast.show { opacity: 1; }
   .rank-crown { text-shadow: 0 0 6px rgba(245, 158, 11, 0.55); }
+  .tier-active { box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.55); }
   .rank-pill:focus, .rank-jump-input:focus { outline: none; }
 </style>
 {% endblock %}
@@ -163,6 +164,13 @@
       </thead>
       <tbody class="divide-y divide-slate-200 dark:divide-slate-800">
         {% for c in creators %}
+        {% if active_view == "registry" and c.show_unranked_divider %}
+        <tr class="section-divider" data-section-divider="unranked">
+          <td colspan="6" class="px-3 py-2 bg-slate-100/80 dark:bg-slate-800/60 text-[11px] uppercase tracking-wider text-slate-500 dark:text-slate-400 font-bold border-y border-slate-200 dark:border-slate-700">
+            Unranked Roster ({{ registry_unranked_count }}) — counts equally toward global votes
+          </td>
+        </tr>
+        {% endif %}
         <tr
           data-creator-id="{{ c.id }}"
           data-creator-name="{{ c.name }}"
@@ -175,36 +183,55 @@
           data-num-ones="{{ c.num_one_placements }}"
           data-total-regional="{{ c.total_regional_votes }}"
           data-conviction="{{ c.conviction_score }}"
-          data-priority="{{ c.priority|default:forloop.counter }}"
-          data-prev-priority="{{ c.priority|default:forloop.counter }}"
-          data-rank="{{ c.priority|default:forloop.counter }}"
-          data-was-one="{% if forloop.first %}true{% else %}false{% endif %}"
+          data-priority="{{ c.priority|default_if_none:'None' }}"
+          data-prev-priority="{{ c.priority|default_if_none:'None' }}"
+          data-rank="{{ c.priority|default_if_none:'None' }}"
+          data-was-one="{% if c.priority == 1 %}true{% else %}false{% endif %}"
+          data-tier="{{ c.tier_label|slugify }}"
           class="creator-row transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/40 {% if c.checked %}hl-local bg-emerald-500/10 dark:bg-emerald-950/20{% endif %}"
         >
           <td class="rank-num px-3 py-3 text-slate-500 dark:text-slate-400">
             {% if active_view == "registry" %}
-            <div class="flex flex-col items-center gap-1 w-14 mx-auto">
+            <div class="flex flex-col items-center gap-1 w-16 mx-auto">
               <span class="drag-handle cursor-grab active:cursor-grabbing select-none text-slate-400 hover:text-emerald-500 dark:hover:text-emerald-400 text-sm leading-none" data-drag-handle title="Drag to reorder (paired with dossier)">⋮⋮</span>
-              <div class="flex items-center justify-center gap-0.5">
+              {% if c.priority is not None %}
+              <div class="flex items-center justify-center gap-0.5" data-ranked-controls>
                 <button type="button"
                         class="rank-step inline-flex items-center justify-center w-5 h-5 rounded border border-slate-300 dark:border-slate-700 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 hover:text-emerald-600 dark:hover:text-emerald-400 text-[10px] transition-colors disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
-                        data-reorder-dir="up" {% if forloop.first %}disabled{% endif %}
+                        data-reorder-dir="up" {% if c.priority == 1 %}disabled{% endif %}
                         title="Move up one slot" aria-label="Move up">▲</button>
                 <button type="button"
-                        class="rank-pill inline-block min-w-[2.25rem] px-1 py-0.5 rounded font-bold text-[11px] text-center cursor-pointer select-none transition-colors {% if forloop.first %}bg-emerald-500 text-white dark:bg-emerald-500/30 dark:text-emerald-200{% else %}bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/40{% endif %}"
+                        class="rank-pill inline-block min-w-[2.25rem] px-1 py-0.5 rounded font-bold text-[11px] text-center cursor-pointer select-none transition-colors {% if c.priority == 1 %}bg-emerald-500 text-white dark:bg-emerald-500/30 dark:text-emerald-200{% else %}bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/40{% endif %}"
                         data-rank-pill="{{ c.id }}"
-                        title="Click to jump to a rank" aria-label="Rank {{ forloop.counter }}, click to change">{% if forloop.first %}★ #1{% else %}#{{ c.priority|default:forloop.counter }}{% endif %}</button>
+                        title="Click to jump to a rank" aria-label="Rank {{ c.priority }}, click to change">{% if c.priority == 1 %}★ #1{% else %}#{{ c.priority }}{% endif %}</button>
                 <button type="button"
                         class="rank-step inline-flex items-center justify-center w-5 h-5 rounded border border-slate-300 dark:border-slate-700 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 hover:text-emerald-600 dark:hover:text-emerald-400 text-[10px] transition-colors disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
-                        data-reorder-dir="down" {% if forloop.last %}disabled{% endif %}
+                        data-reorder-dir="down"
                         title="Move down one slot" aria-label="Move down">▼</button>
               </div>
-              <button type="button"
-                      class="rank-crown text-[10px] px-1 rounded border border-amber-400/60 text-amber-600 dark:text-amber-400 bg-amber-50/70 dark:bg-amber-950/30 hover:bg-amber-100 dark:hover:bg-amber-900/40 font-bold cursor-pointer transition-colors {% if forloop.first %}hidden{% endif %}"
-                      data-move-top="{{ c.id }}"
-                      title="Move straight to #1" aria-label="Move to rank 1">★ #1</button>
+              {% else %}
+              <span class="text-[11px] text-slate-400 dark:text-slate-600 select-none" data-unranked-marker title="Unranked — counts equally toward global votes">—</span>
+              {% endif %}
+              <div class="flex flex-wrap items-center justify-center gap-0.5">
+                <button type="button"
+                        class="tier-btn inline-block px-1 py-0.5 rounded border text-[10px] font-bold cursor-pointer transition-colors {% if c.priority == 1 %}border-emerald-500 bg-emerald-500 text-white dark:bg-emerald-500/30 dark:text-emerald-200{% else %}border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:text-emerald-600{% endif %}"
+                        data-set-tier="crown" data-creator-id="{{ c.id }}"
+                        title="Crown as ★ #1 Pick (previous #1 drops to Top Tier)">★ #1</button>
+                <button type="button"
+                        class="tier-btn inline-block px-1 py-0.5 rounded border text-[10px] font-bold cursor-pointer transition-colors {% if c.priority == 2 %}border-sky-500 bg-sky-500 text-white dark:bg-sky-500/30 dark:text-sky-200{% else %}border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:text-sky-600{% endif %}"
+                        data-set-tier="top" data-creator-id="{{ c.id }}"
+                        title="Top Tier (shared weight #2)">Top</button>
+                <button type="button"
+                        class="tier-btn inline-block px-1 py-0.5 rounded border text-[10px] font-bold cursor-pointer transition-colors {% if c.priority == 5 %}border-amber-500 bg-amber-500 text-white dark:bg-amber-500/30 dark:text-amber-200{% else %}border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:text-amber-600{% endif %}"
+                        data-set-tier="mid" data-creator-id="{{ c.id }}"
+                        title="Mid Tier (shared weight #5)">Mid</button>
+                <button type="button"
+                        class="tier-btn inline-block px-1 py-0.5 rounded border text-[10px] font-bold cursor-pointer transition-colors {% if c.priority is None %}border-slate-500 bg-slate-500 text-white dark:bg-slate-500/30 dark:text-slate-200{% else %}border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:text-slate-700{% endif %}"
+                        data-set-tier="unranked" data-creator-id="{{ c.id }}"
+                        title="Move to Unranked pool (clears rank to NULL)">—<span class="sr-only">Unranked</span></button>
+              </div>
               <span class="drawer-toggle cursor-pointer select-none text-slate-400 hover:text-emerald-500 dark:hover:text-emerald-400 text-[10px]" data-drawer-target="drawer-{{ c.id }}" title="Toggle Dossier">▶</span>
-              <span class="sr-only" data-rank-number>{{ forloop.counter }}</span>
+              <span class="sr-only" data-rank-number>{{ c.priority|default_if_none:'—' }}</span>
             </div>
             {% else %}
             <span class="drawer-toggle cursor-pointer select-none text-slate-400 hover:text-emerald-500 dark:hover:text-emerald-400 mr-1" data-drawer-target="drawer-{{ c.id }}" title="Toggle Dossier">▶</span>
@@ -213,8 +240,8 @@
           </td>
           {% if active_view == "registry" %}
           <td class="priority-cell px-3 py-3 text-center">
-            <span class="priority-badge inline-block px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 text-[10px] font-bold tabular-nums" data-priority-display="{{ c.id }}">#{{ c.priority|default:forloop.counter }}</span>
-            <span class="block mt-0.5 text-[9px] uppercase tracking-wider text-slate-400 dark:text-slate-600">saved rank</span>
+            <span class="priority-badge inline-block px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 text-[10px] font-bold tabular-nums" data-priority-display="{{ c.id }}">{{ c.tier_label }}</span>
+            <span class="block mt-0.5 text-[9px] uppercase tracking-wider text-slate-400 dark:text-slate-600">tier / rank</span>
           </td>
           {% else %}
           <td class="checkbox-cell px-3 py-3 text-center">

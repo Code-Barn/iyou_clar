@@ -79,7 +79,7 @@ Protects indexed creators against single-actor defacement or malicious renaming:
 - `SocialLink` records URLs, `handle_display`, `is_primary`, and `is_verified` (via `rel="me"` or domain proofs).
 
 #### 5. `CuratorVote`
-- Priority-weighted curator attestation (`1..N`).
+- Priority-weighted curator attestation (`1..N`) with tier buckets: `1` = `★ #1 Pick` (one per curator), `2` = `Top Tier`, `5` = `Mid Tier`, `NULL` = `Unranked` (counts as a full vote but is excluded from `Avg #`).
 - Geographic locality stamping (`vote_country`, `vote_state`, `vote_locality`).
 - BIP-340 Schnorr signature validation in production.
 
@@ -206,7 +206,8 @@ flowchart TD
 | `POST` | `/api/v1/scout/preview/` | Authenticated | Harvest and scout candidate creators (batch of 1-50) |
 | `POST` | `/api/v1/scout/commit/` | Authenticated | Atomically save staged creators, links, tags & votes |
 | `POST` | `/toggle/<uuid:creator_id>/` | Authenticated | Cast or update curator vote with priority/signature |
-| `POST` | `/registry/reorder/` | Authenticated | Batch reorder curator registry priorities (1..N) |
+| `POST` | `/registry/reorder/` | Authenticated | Batch reorder curator registry priorities (`ranked_ids` → 1..K; legacy `order` → 1..N) |
+| `POST` | `/registry/set-tier/` | Authenticated | Set one vote to `crown`(1) / `top`(2) / `mid`(5) / `unranked`(NULL); crown demotes prior #1 to 2 |
 | `POST` | `/creator/<uuid:creator_id>/tag/<slug:tag_slug>/attest/` | Authenticated | Toggle curator tag attestation with consensus promotion |
 | `POST` | `/creator/<uuid:creator_id>/claim/` | Authenticated | Generate challenge verification token for creator listing |
 | `POST` | `/creator/<uuid:creator_id>/claim/nostr/` | Authenticated | Cryptographic Nostr Schnorr / NIP-07 claim verification |
@@ -225,7 +226,7 @@ flowchart TD
 
 ## 8. Test Suite Matrix & Verification Commands
 
-### Running Unit & Integration Tests (173 Tests Passing)
+### Running Unit & Integration Tests (187 Tests Passing)
 ```bash
 uv run python manage.py test apps.core -v2
 ```

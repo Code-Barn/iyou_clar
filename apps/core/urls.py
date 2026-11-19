@@ -17,6 +17,11 @@ urlpatterns = [
         views.BatchReorderRegistryView.as_view(),
         name="batch_reorder_registry",
     ),
+    path(
+        "registry/set-tier/",
+        views.SetVoteTierView.as_view(),
+        name="set_vote_tier",
+    ),
     path("ingest/", views.IngestCreatorView.as_view(), name="ingest_creator"),
     path("creator/<uuid:creator_id>/claim/", views.ClaimView.as_view(), name="claim"),
     path(

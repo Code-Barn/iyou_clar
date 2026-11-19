@@ -93,7 +93,7 @@ uv run python manage.py seed_platforms
 uv run python manage.py runserver 8027
 ```
 
-### Run Linter & Tests (173 Tests Passing)
+### Run Linter & Tests (187 Tests Passing)
 ```bash
 uv run ruff check .
 uv run python manage.py test
