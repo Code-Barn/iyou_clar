@@ -41,6 +41,10 @@ ALLOWED_HOSTS = [h.strip() for h in _allowed.split(",") if h.strip()]
 
 CLAR_BASE_DOMAIN = env.str("CLAR_BASE_DOMAIN", default="clar.iyou.me")
 IDP_BASE_PUBLIC_URL = env.str("IDP_BASE_PUBLIC_URL", default="https://iyou.me")
+
+# Federated logout redirect & loop-safe prompt=none silent SSO defaults
+IDP_LOGOUT_RETURN_URL = env.str("IDP_LOGOUT_RETURN_URL", default="/")
+SSO_SILENT_ENABLED = env.bool("SSO_SILENT_ENABLED", default=True)
 IDP_HOME_WS_URL = env.str("IDP_HOME_WS_URL", default="wss://home.iyou.me:9001/")
 
 # Cross-Satellite Satellite Jump URLs
@@ -80,6 +84,7 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "apps.core.auth_pkce.SilentSSOMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "apps.core.middleware.EcosystemLocalityMiddleware",
