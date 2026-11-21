@@ -47,9 +47,10 @@ Edit tasks here first, then propagate to the satellite repos via their agents.
 
 | Repo | Stack | TODO.md | Key Items |
 |:---|:---|:---|:---|
-| iyou_home | Tauri/TypeScript/Rust | [TODO.md](../../../iyou_home/TODO.md) | Local desktop enclave — live `127.0.0.1:9001` bridge status & DID orchestrator. Released v0.2.2. |
-| iyou_mobile | Swift / Kotlin | [TODO.md](../../../iyou_mobile/TODO.md) | Pocket enclaves (`iyou_mobile_swift` iOS / `iyou_mobile_kotlin` Android) — biometric keyrings & QR bridge. |
-| did_rust | Rust crate | [TODO.md](../../../did_rust/TODO.md) | Core DID library. SEC-003 alignment enforcement. Shared by idp + home. |
+| iyou_home | Tauri/TypeScript/Rust | [TODO.md](../../../iyou_home/TODO.md) | Local desktop enclave — live `127.0.0.1:9001` bridge status & DID orchestrator. Tier B Workstation Node. Canonical spec: `SOVEREIGN_ENCLAVE_CORE_SPEC.md`. |
+| iyou_mobile_swift | Swift 6 / SwiftUI | [TODO.md](../../../iyou_mobile_swift/TODO.md) | iOS Pocket Enclave — Keychain biometric keyrings, anti-coercion gates, selective disclosure, QR/relay pairing. Canonical spec: `SOVEREIGN_ENCLAVE_CORE_SPEC.md`. |
+| iyou_mobile_kotlin | Kotlin 2.1 / Jetpack Compose | [TODO.md](../../../iyou_mobile_kotlin/TODO.md) | Android Pocket Enclave — Android Keystore/BiometricPrompt keyrings, anti-coercion gates, selective disclosure, QR/relay pairing. Canonical spec: `SOVEREIGN_ENCLAVE_CORE_SPEC.md`. |
+| did_rust | Rust crate | [TODO.md](../../../did_rust/TODO.md) | Core DID library. SEC-003 alignment enforcement. Shared by idp + home + mobile enclaves. |
 
 ---
 
@@ -271,5 +272,5 @@ Roadmap for `OMNI-DEP-GRAD-SPEC-V1` (`docs/specs/DEPENDENT_IDENTITY_AND_GRADUATI
 
 ## Sync Status
 
-- **Shared spec propagation** (`scripts/sync_ecosystem_specs.py`): Fully synchronized. All 21 repos carry identical copies of `AUTH_FLOW_SPECIFICATION.md`, `OMNI_SOCIAL_AUTH_STANDARDIZATION.md`, `PROJECT_ZERO_SPEC.md`, `OMNI_SOCIAL_PEER_FEDERATION_SPEC.md`, `DEPENDENT_IDENTITY_AND_GRADUATION_SPEC.md`, `RFC-006-universal-profile-metadata.md`, `DEVELOPER_TRANSLATION_MANUAL.md`, `satellite-coordination.md`, `LONG_TERM_AUTH_TOPOLOGY.md`, `MULTI_TIER_IDENTITY_LIFECYCLE.md`, `STANDARD_UI_SPECIFICATION.md`, `PROTOCOL_INTEGRITY_AND_POST_MORTEM_GOVERNANCE.md`, `IMMEDIATE_INTEGRITY_EXECUTION_PLAN.md`, `_persona_enclave.html`, and `auth_pkce.py` under `docs/ecosystem_shared/`.
-- **Last sync:** 2026-10-02
+- **Shared spec propagation** (`scripts/sync_ecosystem_specs.py`): Fully synchronized across 33 ecosystem repositories and enclaves carrying identical canonical copies of `AUTH_FLOW_SPECIFICATION.md`, `OMNI_SOCIAL_AUTH_STANDARDIZATION.md`, `PROJECT_ZERO_SPEC.md`, `OMNI_SOCIAL_PEER_FEDERATION_SPEC.md`, `DEPENDENT_IDENTITY_AND_GRADUATION_SPEC.md`, `RFC-006-universal-profile-metadata.md`, `SOVEREIGN_ENCLAVE_CORE_SPEC.md` (`OMNI-ENCLAVE-SPEC-V1`), `DEVELOPER_TRANSLATION_MANUAL.md`, `satellite-coordination.md`, `LONG_TERM_AUTH_TOPOLOGY.md`, `MULTI_TIER_IDENTITY_LIFECYCLE.md`, `STANDARD_UI_SPECIFICATION.md`, `PROTOCOL_INTEGRITY_AND_POST_MORTEM_GOVERNANCE.md`, `IMMEDIATE_INTEGRITY_EXECUTION_PLAN.md`, `_persona_enclave.html`, and `auth_pkce.py` under `docs/ecosystem_shared/`.
+- **Last sync:** 2026-11-21
