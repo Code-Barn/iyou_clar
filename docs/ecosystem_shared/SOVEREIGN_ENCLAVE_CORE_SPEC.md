@@ -65,6 +65,9 @@ All three enclaves (`iyou_home`, `iyou_mobile_swift`, `iyou_mobile_kotlin`) **MU
 #### Tier B Requirements (Desktop-Exclusive)
 Tier B services represent heavyweight background infrastructure suitable for desktop nodes with continuous power and wired/high-bandwidth network connectivity. Mobile enclaves **MUST NOT** run local Blossom, loopback HTTP/WebSocket, or Nostr relay servers.
 
+1. **Read-Only Caches vs. Fail-Closed Private-Key Operations:** While `iyou_home` is locked (`enclave_locked = true`), Tier B read-only infrastructure endpoints (`:9002` local Blossom media cache, `:9003` local Nostr read cache, and pre-gate `ping` / `RESOLVE_PEER_ALIASES` lookups) may remain responsive so satellite web apps do not lose cached media thumbnails or avatar assets. Conversely, all private-key and high-stakes endpoints (`:9001` `OMNI_SIGN_REQUEST`, `POLY_CREDENTIAL_REQUEST`, `sign`, `sign_event`, `reveal_master_seed`, `create_vault_backup`, `pair_begin`, `pair_seal_seed_for_device`, `generate_disclosure_card`) **MUST** fail closed with `ERR_ENCLAVE_LOCKED`.
+2. **Dependent Identity Provisioning (`m/iyou/dependent/<index>` Parent Hub):** When `iyou_home` provisions a child/dependent handset or tablet under `RFC-005`, it generates a delegated leaf identity with `is_dependent_leaf: true`. The child enclave operates strictly using its leaf keypair and never receives the parent `root_seed`.
+
 ### 1.3 UI Parity & Clean Cockpit Invariant
 Workstation node extensions in `iyou_home` must never compromise the visual clarity and focus of the primary enclave interface:
 1. **Zero Daemon Clutter:** Daemons (bridge `:9001`, blossom `:9002`, relay `:9003`, xmpp `:5222`) must run as background support processes and be relegated strictly to a secondary "Workstation Node" / "Developer Tools" pane. They must not appear on the main identity screen.
@@ -99,10 +102,10 @@ Enclaves derive all cryptographic keypairs from a single 32-byte master root see
 
 ### 2.3 Strict Zero-Custom-Crypto Rule
 Under no circumstances may Swift, Kotlin, or TypeScript/React code implement cryptographic algorithms:
-- **PROHIBITED:** Hand-rolled Ed25519, X25519, secp256k1, Schnorr, SHA-256, HMAC, or HKDF implementations.
+- **PROHIBITED:** Hand-rolled Ed25519, X25519, secp256k1, Schnorr, SHA-256, HMAC, HKDF, or Argon2id implementations.
 - **PROHIBITED:** Custom JSON Canonicalization Scheme (RFC 8785) implementations in application code.
 - **PROHIBITED:** Third-party unvetted cryptographic npm, CocoaPods, or Gradle packages.
-- **MANDATED:** All key derivation, signing, verification, HKDF key expansion, and AES-256-GCM authenticated encryption/decryption **MUST** execute strictly inside `did_rust` / `did_rust_uniffi`.
+- **MANDATED:** All key derivation, signing, verification, HKDF key expansion, Argon2id memory-hard key stretching, and AES-256-GCM authenticated encryption/decryption **MUST** execute strictly inside `did_rust` / `did_rust_uniffi`.
 
 ---
 
@@ -170,18 +173,61 @@ Enclaves must protect against both convenience attacks (casual theft) and compel
 | `biometric_plus_passphrase` | Biometric + PIN (2FA) | Biometrics + Secret | **High-assurance 2-Factor.** Requires biometric verification first, followed immediately by manual PIN entry. |
 
 #### Key Derivation for Local Gate Wrapping
-When in `passphrase_only` or `biometric_plus_passphrase` mode, the root seed is wrapped using:
+When in `passphrase_only` or `biometric_plus_passphrase` mode, the local passphrase/PIN wrapping pipeline is standardized across all three enclave clients inside `did_rust` / `did_rust_uniffi`:
 - **Salt:** 16 bytes OS CSPRNG.
-- **HKDF Info:** `b"iyou-mobile/local-gate/v1"`.
-- **Cipher:** AES-256-GCM with 12-byte random IV and AAD bound to the info string.
+- **Memory-Hard KDF:** `Argon2id` (`m_cost = 65536` [64 MiB], `t_cost = 3`, `p_cost = 1`, 32-byte output).
+- **Domain Expansion:** `HKDF-SHA256` with `info = b"iyou-mobile/local-gate/v1"`.
+- **AEAD Cipher:** `AES-256-GCM` with 12-byte random nonce and AAD bound to `b"iyou-mobile/local-gate/v1"`.
+- **Envelope Versioning (`ver: 2` with `ver: 1` Compatibility):**
+  - Canonical `ver: 2` envelope structure:
+    ```json
+    {
+      "ver": 2,
+      "kdf": "argon2id",
+      "params": {
+        "m_cost": 65536,
+        "t_cost": 3,
+        "p_cost": 1
+      },
+      "salt_hex": "<32_hex_chars>",
+      "nonce_hex": "<24_hex_chars>",
+      "ciphertext_b64": "...",
+      "tag_b64": "..."
+    }
+    ```
+  - **Backward Compatibility:** Enclave clients **MUST** continue to accept and unwrap legacy `ver: 1` envelopes (HKDF-only derivation directly on passphrase). Upon the next successful unlock, PIN modification, or enclave re-seal, clients automatically upgrade the stored envelope to `ver: 2` Argon2id.
 - The wrapped JSON ciphertext envelope is stored in the platform keychain or local file store; the raw seed is never stored in plain text.
 
 ### 4.2 True Backend Lock Enforcement (Zero Cosmetic Overlays)
 Lock enforcement **MUST** exist in the native Rust core / cryptographic session actor, not merely as a frontend UI view controller:
 1. **Locked by Default:** Upon process launch, the cryptographic core initializes in the `enclave_locked = true` state.
-2. **Fail-Closed Pipeline:** When locked, all signing functions, bridge RPC endpoints, and challenge resolvers immediately reject requests with `ERR_ENCLAVE_LOCKED`.
-3. **Memory Zeroization:** When transitioning to the locked state, the in-memory master root seed buffer (`SecureSeedBuffer`) must be immediately overwritten with zeroes and deallocated.
-4. **No UI Bypass:** Dismissing a modal or injecting navigation routes cannot bypass the lock; cryptographic operations fail unconditionally until an explicit unlock ceremony succeeds.
+2. **Fail-Closed Private-Key Pipeline:** When locked, all signing functions, bridge RPC endpoints, and challenge resolvers immediately reject requests with `ERR_ENCLAVE_LOCKED`. Specifically, on `iyou_home`, `:9001` (`OMNI_SIGN_REQUEST`, `POLY_CREDENTIAL_REQUEST`, `sign`, `sign_event`, `reveal_master_seed`, `create_vault_backup`, `pair_begin`, `pair_seal_seed_for_device`, `generate_disclosure_card`) **MUST** fail closed.
+3. **Read-Only Tier B Cache Exception:** Tier B read-only infrastructure endpoints (`:9002` local Blossom media cache, `:9003` local Nostr read cache, and pre-gate `ping` / `RESOLVE_PEER_ALIASES` lookups) may remain responsive while locked so satellite web apps do not lose cached media thumbnails or identity avatars.
+4. **Memory Zeroization:** When transitioning to the locked state, the in-memory master root seed buffer (`SecureSeedBuffer`) must be immediately overwritten with zeroes and deallocated.
+5. **No UI Bypass:** Dismissing a modal or injecting navigation routes cannot bypass the lock; cryptographic operations fail unconditionally until an explicit unlock ceremony succeeds.
+
+#### Cold-Boot Public Metadata Split & Single-Prompt Hygiene
+To achieve instant, responsive launch without exposing private key material or degrading user experience:
+1. **Public Persona Cache (`persona_cache.json`):** Enclaves maintain a separate, unencrypted public metadata cache storing non-sensitive persona attributes:
+   ```json
+   {
+     "cached_personas": [
+       {
+         "profile_id": "default-persona",
+         "name": "David Byers",
+         "level": 1,
+         "derivation_index": 1,
+         "did_key": "did:key:z6MkujsSdMm1j7QqUNaZo8U8kkcJNfFNikUQYJzmZX4wwgND",
+         "nostr_pubkey_hex": "e8a1f2c4b69d801247a3e5c9b7d8f1e2a3b4c5d6e7f8091a2b3c4d5e6f7a8b9c",
+         "is_dependent_leaf": false,
+         "active": true
+       }
+     ]
+   }
+   ```
+2. **Zero Private Key Material:** `persona_cache.json` contains strictly public handles and public keys. No seeds, private keys, or decrypted contact notes are stored here.
+3. **Instant Cold-Boot Rendering:** On cold boot (`enclave_locked = true`), all three apps render cached persona badges, level tags, and public DID/npub pills immediately without unsealing the root seed or presenting an involuntary biometric challenge.
+4. **Single-Prompt Hygiene:** When the user explicitly requests an action requiring enclave unsealing, unlocking executes at most **one** hardware biometric dialog (`LAContext.evaluatePolicy` on iOS, `BiometricPrompt.authenticate` on Android, or Windows Hello / Keychain prompt on desktop). Consecutive or stacked biometric prompts are strictly forbidden.
 
 ### 4.3 Grace Window & High-Stakes Re-Authentication
 - **Grace Window Durations:** Users may configure an auto-lock inactivity timer:
@@ -252,6 +298,7 @@ The decrypted pairing manifest establishes 100% identity and contact graph parit
       "name": "David Byers",
       "level": 1,
       "derivation_index": 1,
+      "is_dependent_leaf": false,
       "active": true
     },
     {
@@ -259,6 +306,7 @@ The decrypted pairing manifest establishes 100% identity and contact graph parit
       "name": "Marketplace Buyer",
       "level": 2,
       "derivation_index": 2,
+      "is_dependent_leaf": false,
       "active": true
     }
   ],
@@ -268,6 +316,12 @@ The decrypted pairing manifest establishes 100% identity and contact graph parit
   "exported_at": 1763712000
 }
 ```
+
+#### Dependent Custody Leaf Flag (`is_dependent_leaf`)
+`PairingManifestPersona` and mobile `Persona` models include an optional boolean field `is_dependent_leaf: bool` (default `false`). When a child or dependent handset/tablet is provisioned via `m/iyou/dependent/<index>` (`RFC-005`):
+- The manifest or provisioned persona carries `is_dependent_leaf: true` for the assigned leaf persona.
+- The dependent device operates exclusively with its delegated leaf keypair and **never receives the parent root seed**.
+- If `is_dependent_leaf == true`, all anchor ceremonies (`derivation_index = 0`), master seed exports, and guardian derivation functions are strictly disabled and fail closed.
 
 ### 5.4 Asymmetric Sync & Offline Outbox
 - **Mobile Outbox (`PendingSyncItem`):** When disconnected from the desktop node, mobile enclaves record local modifications (new contacts scanned, nickname updates, new L2 personas derived) in an encrypted atomic outbox queue.
@@ -326,4 +380,8 @@ Every sovereign enclave release candidate **MUST** pass this verification matrix
 - [ ] **Pairing Interoperability:** Can successfully pair across platforms (`iyou_home` <-> `iyou_mobile_swift` and `iyou_home` <-> `iyou_mobile_kotlin`) via both relay and QR.
 - [ ] **L0.5 Boundary:** Disclosure cards issued at `Level0_5` strictly exclude `derivation_index = 0`.
 - [ ] **Contact Schema Parity:** `contacts.json` exports match the canonical `PeerContact` schema and validate without data loss.
+- [ ] **Argon2id Local Gate (`ver: 2`):** Local gate wraps via Argon2id (64 MiB, t=3, p=1) + HKDF + AES-256-GCM, accepting `ver: 1` envelopes and upgrading on re-seal.
+- [ ] **Cold-Boot Metadata Split:** `persona_cache.json` renders public persona cards instantly on launch without prompt; unlock consumes at most 1 biometric prompt.
+- [ ] **Read-Only Cache vs Fail-Closed:** While locked, `:9002` Blossom and `:9003` Nostr read caches respond normally, while `:9001` signing endpoints return `ERR_ENCLAVE_LOCKED`.
+- [ ] **Dependent Custody Isolation:** Dependent child devices provisioned with `is_dependent_leaf: true` hold leaf keypairs only and zero root seed.
 - [ ] **Simple Mode:** Toggling Simple Mode hides hex keys and derivation paths, presenting human-readable labels.
