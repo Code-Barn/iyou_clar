@@ -328,6 +328,71 @@ The decrypted pairing manifest establishes 100% identity and contact graph parit
 - **Inbound Delta Synchronization:** Upon establishing a companion connection over local Wi-Fi or relay, the mobile enclave drains its outbox to `iyou_home`. `iyou_home` idempotently merges the delta records into its SQLite vault and contacts store.
 - **Relay Mirroring:** `iyou_home` serves as the always-on archival node, fetching and caching public Blossom blobs, social posts, and Nostr feeds on behalf of the mobile companion.
 
+### 5.5 Pairing Trust Boundary, Revocation & Break-Glass Semantics
+
+#### 5.5.1 Full Root Equivalence Warning (`MUST`)
+Full companion pairing via `PairingManifestV2` transmits the master 32-byte `root_seed_hex`. This confers complete cryptographic equivalence—including access to Level 0 Anchor derivation (`derivation_index = 0`), seed export, and all current and future persona lineages:
+1. **Mandatory High-Impact Warning Dialog:** Both the sending enclave (`iyou_home`) and the receiving mobile enclave (`iyou_mobile_swift`, `iyou_mobile_kotlin`) **MUST** present an explicit, un-skippable security warning dialog before sealing or ingesting `PairingManifestV2`.
+2. **Explicit Scope Distinctions:** The UI **MUST** explicitly clarify the difference between:
+   - **Full Companion Pairing (`PairingManifestV2`):** Transfers root seed custody, granting full multi-device mirror status with permanent cryptographic equivalence.
+   - **Dependent Leaf Provisioning (`RFC-005`):** Grants an isolated, non-custodial child keypair derived from `m/iyou/dependent/<index>` (`is_dependent_leaf = true`), which never possesses or derives root seed material.
+   - **Out-of-Band Auth Verification (`iyouauth://sign`):** Merely signs an ephemeral, single-use authentication challenge and transmits zero private key material.
+3. **Mandatory Fresh Re-Authentication:** Initiating, sealing, or ingesting a pairing manifest **MUST** require fresh local hardware authentication (biometrics or anti-coercion passphrase) regardless of any active auto-lock grace window.
+
+#### 5.5.2 Mobile Enclave Consolidation Safeguard (`MUST`)
+When a user pairs an `iyou_home` desktop vault with a mobile companion that has already generated an independent `root_seed` and local personas (a greenfield mobile enclave):
+1. **Destructive Overwrite Warning:** The mobile enclave **MUST NOT** silently overwrite its existing root seed. It must display a prominent consolidation warning explaining that proceeding will replace its existing cryptographic root.
+2. **Guidance on Persona Architecture:** The UI must educate users that sovereign privacy is achieved through derived `Level 2+` personas under a single root seed, rather than maintaining fragmented, un-paired `Level 0` roots across devices.
+3. **One-Tap Pre-Pairing Backup:** The mobile enclave **MUST** offer a one-tap encrypted `.iyoubackup` export of the existing mobile identity before overwriting. The user must either complete the backup or check an explicit acknowledgment checkbox (*"I understand this replaces my existing local identity"*) before the new root seed is ingested.
+
+#### 5.5.3 Session-Scoped Revocation & Physical Re-Authorization (`MUST`)
+The primary desktop vault tracks all paired companions in `pairing.json` via `PairedDeviceRecord`:
+
+```json
+{
+  "device_did": "did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH",
+  "device_name": "Alice's iPhone 16 Pro",
+  "paired_at": 1763712000,
+  "last_synced_at": 1763715600,
+  "revoked_at": null,
+  "reauthorized_at": null
+}
+```
+
+1. **Immediate Fail-Closed Synchronization Block:** Setting `revoked_at = unix_timestamp()` on a `PairedDeviceRecord` **MUST** immediately:
+   - Reject and drop any subsequent `import_mobile_delta` payloads from that `device_did`.
+   - Discard unprompted Nostr relay pairing frames (`kind: 24133`) matching that device DID.
+   - Terminate active local network synchronization sessions with that device.
+2. **Physical Re-Authorization Protocol:** A revoked device **MUST NOT** be quietly un-revoked via a simple UI toggle. To restore pairing trust (`revoked_at = null`, stamping `reauthorized_at = unix_timestamp()`):
+   - The devices **MUST** execute a fresh, physical-presence pairing handshake requiring a newly generated, single-use `frame_id` (strict `300s` TTL).
+   - Both devices **MUST** display and verify the matching 6-character visual `verification_code`.
+   - The user must confirm an explicit sole-custody prompt confirming the device is physically secured and under sole possession.
+
+#### 5.5.4 Symmetrical Mobile Companion Unpair (`MUST`)
+A paired mobile pocket enclave must have full autonomy to sever its relationship with the desktop workstation:
+1. **High-Friction Unpair Flow:** The mobile enclave settings must provide an **"Unpair & Wipe This Companion"** button located in the security sub-menu.
+2. **Friction Controls:** Executing unpair requires:
+   - Fresh biometric verification or local passphrase entry.
+   - Typing confirmation keyword: `UNPAIR` (case-insensitive).
+3. **Execution Semantics:**
+   - **Local Storage Zeroization:** The enclave zeroizes in-memory seed buffers, deletes the keychain/keystore-sealed root seed envelope, and deletes `contacts.json`, `persona_cache.json`, and local SQLite vault stores, resetting the client back to greenfield onboarding state.
+   - **Broadcast Self-Revocation Frame:** Immediately prior to local zeroization, the mobile enclave publishes a signed ephemeral Nostr event (`kind: 24133` on configured relays) with tags `["t", "iyou-device-unpair"]` and `["d", device_did]`.
+   - **Automatic Desktop Stamping:** Upon receiving and verifying this signed self-revocation event, `iyou_home` automatically sets `revoked_at = unix_timestamp()` on the corresponding `PairedDeviceRecord`.
+
+#### 5.5.5 Compromise Escalation & Break-Glass Protocol (`MUST`)
+Setting `revoked_at` in `pairing.json` severs inbound synchronization and relay communication, but **cannot prevent offline cryptographic signing by an attacker who has physically extracted the root seed from the companion hardware**. 
+
+Therefore, the revocation workflow on `iyou_home` **MUST** mandate a clear fork:
+1. **Uncompromised Device Retirement:** (e.g., selling/trading an old phone after a factory wipe, upgrading handsets).
+   - Action: `iyou_home` sets `revoked_at = unix_timestamp()`.
+   - Result: Companion is permanently detached from the synchronization fabric. No root rotation required.
+2. **Suspected Compromise / Theft / Lost Device:** (e.g., stolen phone, seized hardware, malware suspicion).
+   - Action: The user marks the device as **"Compromised / Stolen"**. `iyou_home` immediately initiates the Sovereign Break-Glass workflow:
+     1. **Public Persona Advance (`rotate_public_persona`):** Advance the derivation index of the primary public persona (`Level 1`) to a new slot (e.g. `derivation_index = 100` or next monotonic index) and migrate public profile records.
+     2. **Broadcast Kind 9113 Attestation Revocations:** Issue Nostr `kind: 9113` cryptographic revocation events signed by Level 0 Anchor / old Level 1, repudiating old pairwise disclosure receipts and public credentials issued to or from the compromised device.
+     3. **Contact Advisory Broadcast:** Send an automated signed notification frame to all mutual Level 0, Level 0.5, and Level 1 contacts alerting them of the compromised device DID and publishing the new Level 1 public key.
+     4. **Vault Re-Key Warning:** Advise the user to generate a brand new Level 0 root seed and migrate assets if an unencrypted root seed compromise is suspected under physical hardware extraction.
+
 ---
 
 ## 6. Responsive Form-Factor Adaptation
@@ -384,4 +449,10 @@ Every sovereign enclave release candidate **MUST** pass this verification matrix
 - [ ] **Cold-Boot Metadata Split:** `persona_cache.json` renders public persona cards instantly on launch without prompt; unlock consumes at most 1 biometric prompt.
 - [ ] **Read-Only Cache vs Fail-Closed:** While locked, `:9002` Blossom and `:9003` Nostr read caches respond normally, while `:9001` signing endpoints return `ERR_ENCLAVE_LOCKED`.
 - [ ] **Dependent Custody Isolation:** Dependent child devices provisioned with `is_dependent_leaf: true` hold leaf keypairs only and zero root seed.
+- [ ] **Pairing Equivalence Warning & Fresh Auth:** Desktop and mobile warn of full root equivalence and require fresh biometric/PIN auth before sealing or ingesting `PairingManifestV2`.
+- [ ] **Consolidation Safeguard:** Mobile warns before overwriting active root seed and offers one-tap `.iyoubackup` export.
+- [ ] **Session-Scoped Revocation:** Setting `revoked_at` immediately fails closed against delta sync and unprompted relay frames from that `device_did`.
+- [ ] **Physical Re-Authorization Handshake:** Re-authorizing a revoked companion requires fresh physical 6-char code verification with 300s TTL.
+- [ ] **Symmetrical Companion Unpair:** Mobile "Unpair & Wipe" zeroes local storage and emits signed `kind: 24133` self-revocation event (`iyou-device-unpair`).
+- [ ] **Compromise Escalation Flow:** Revocation UI distinguishes uncompromised retirement from suspected compromise, guiding users to L1 persona rotation and Kind 9113 attestation revocations.
 - [ ] **Simple Mode:** Toggling Simple Mode hides hex keys and derivation paths, presenting human-readable labels.
