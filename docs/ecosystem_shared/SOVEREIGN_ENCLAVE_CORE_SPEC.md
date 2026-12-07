@@ -298,6 +298,8 @@ The decrypted pairing manifest establishes 100% identity and contact graph parit
       "name": "David Byers",
       "level": 1,
       "derivation_index": 1,
+      "handle": "dcbyers13",
+      "nip05": "dcbyers13@iyou.me",
       "is_dependent_leaf": false,
       "active": true
     },
@@ -306,6 +308,8 @@ The decrypted pairing manifest establishes 100% identity and contact graph parit
       "name": "Marketplace Buyer",
       "level": 2,
       "derivation_index": 2,
+      "handle": "dcbyers13[1]",
+      "nip05": "dcbyers13_1@iyou.me",
       "is_dependent_leaf": false,
       "active": true
     }
@@ -317,6 +321,11 @@ The decrypted pairing manifest establishes 100% identity and contact graph parit
 }
 ```
 
+#### Optional RFC-006 Handle & NIP-05 Persona Metadata (`handle`, `nip05`)
+Each non-L0 entry in `personas[]` (`level >= 1 && derivation_index >= 1 && !is_system_reserved`) supports optional `handle` and `nip05` string fields (omitted or `null` when unset) for full RFC-006 profile parity across `iyou_home`, `iyou_mobile_swift`, and `iyou_mobile_kotlin`:
+- **Strict `Level 0` Exclusion:** `Level 0` Anchor personas (`derivation_index = 0`) **MUST NEVER** carry `handle` or `nip05` in `PairingManifestV2`; enclaves MUST strip or reject any such fields targeting Level 0.
+- **Canonical Grammar & Derivation (`RFC-006`):** Normalized handles are trimmed, `@`-stripped, lowercase ASCII strings (max 48 chars) matching `^[a-z0-9_-]{3,32}(\[[1-9][0-9]*\])?$`. Canonical DNS-safe `nip05` is derived by replacing bracket runs `[\[\]]+` with `_`, trimming trailing `_`, and appending `@iyou.me` (e.g., `dcbyers13` → `dcbyers13@iyou.me`; `dcbyers13[1]` → `dcbyers13_1@iyou.me`).
+
 #### Dependent Custody Leaf Flag (`is_dependent_leaf`)
 `PairingManifestPersona` and mobile `Persona` models include an optional boolean field `is_dependent_leaf: bool` (default `false`). When a child or dependent handset/tablet is provisioned via `m/iyou/dependent/<index>` (`RFC-005`):
 - The manifest or provisioned persona carries `is_dependent_leaf: true` for the assigned leaf persona.
@@ -324,8 +333,9 @@ The decrypted pairing manifest establishes 100% identity and contact graph parit
 - If `is_dependent_leaf == true`, all anchor ceremonies (`derivation_index = 0`), master seed exports, and guardian derivation functions are strictly disabled and fail closed.
 
 ### 5.4 Asymmetric Sync & Offline Outbox
-- **Mobile Outbox (`PendingSyncItem`):** When disconnected from the desktop node, mobile enclaves record local modifications (new contacts scanned, nickname updates, new L2 personas derived) in an encrypted atomic outbox queue.
-- **Inbound Delta Synchronization:** Upon establishing a companion connection over local Wi-Fi or relay, the mobile enclave drains its outbox to `iyou_home`. `iyou_home` idempotently merges the delta records into its SQLite vault and contacts store.
+- **Mobile Outbox (`PendingSyncItem`):** When disconnected from the desktop node, mobile enclaves (`iyou_mobile_swift`, `iyou_mobile_kotlin`) record local modifications (new contacts scanned, nickname updates, new L2 personas derived, and L1/L2+ handle/NIP-05 updates) in an encrypted atomic outbox queue.
+- **Inbound Delta Synchronization (`import_mobile_delta`):** Upon establishing a companion connection over local Wi-Fi or relay, the mobile enclave drains its outbox to `iyou_home`. `iyou_home` idempotently merges the delta records into its vault and contacts store.
+  - **L2+ Handle & NIP-05 Validation + `profile_sync` Broadcast (`RFC-006` §9.2):** When `import_mobile_delta` carries `handle` or `nip05` updates for L1 or L2+ personas, `iyou_home` **MUST** enforce the Level 0 air-gap guard (rejecting/dropping any metadata targeting `level == 0`, `derivation_index == 0`, or `is_system_reserved`), normalize and validate `handle` against `^[a-z0-9_-]{3,32}(\[[1-9][0-9]*\])?$` (max 48 chars), locally re-derive DNS-safe `nip05` (`[\[\]]+` → `_`, trim trailing `_`, `+ @iyou.me`), atomically persist to `vault.json`, emit `profile://changed`, and rebroadcast `profile_sync` over Port `9001` (`wss://home.iyou.me:9001`) to all connected satellites.
 - **Relay Mirroring:** `iyou_home` serves as the always-on archival node, fetching and caching public Blossom blobs, social posts, and Nostr feeds on behalf of the mobile companion.
 
 ### 5.5 Pairing Trust Boundary, Revocation & Break-Glass Semantics

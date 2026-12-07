@@ -108,6 +108,7 @@ Audit all satellite admin interfaces (`admin.py` across all 19 Django apps) to g
 | `iyou_poly` | `PollVote`, `VoteLedger` | `voter_did`, `vote_signature`, `merkle_leaf_hash` | `readonly_fields`, immutable database constraints |
 | `iyou_hive` | `VaultDocument`, `LegalAttestation` | `creator_did`, `doc_sha256`, `signature` | Immutable after creation |
 | `iyou_safe` | `CrisisLog`, `EmergencyRoute` | `reporter_did`, `location_commitment_hash` | `readonly_fields`, zero cleartext location |
+| `iyou_link` | `UserLinkDeck` | `user_sub`, `handle`, `nip05`, `claim_signature`, `created_at` | `SovereignModelAdmin` (`readonly_fields`, `actions = None`), least-privilege DML-only DB role (`SELECT, INSERT, UPDATE, DELETE` — no `DROP`/`TRUNCATE`/`ALTER`/superuser) |
 | `All Satellites` | `auth.User` / Custom User | `username` (DID string) | `readonly_fields = ("username", "date_joined")` |
 
 #### Canonical Hardening Pattern (`admin.py`)
@@ -245,7 +246,7 @@ Phase 3 executes the cryptographic automation that transitions early administrat
 |:---|:---|:---|:---|:---|
 | **Phase 1.1** | Author Canonical Strategy Specs & Wire Formats | `omni_social` | `docs/strategy/PROTOCOL_...md`<br>`docs/strategy/IMMEDIATE_...md` | Markdown formatting, spec sync dry-run |
 | **Phase 1.2** | Standardize Invariant Alert Spec in Project Zero | `omni_social` | `docs/PROJECT_ZERO_SPEC.md` update | Port 9001 wire contract alignment |
-| **Phase 1.3** | Satellite Admin Read-Only Audit | `iyou_idp`, `iyou_wun`, `iyou_poly`, `iyou_safe`, `iyou_hive` | `admin.py` patches across satellites | Django admin permission tests |
+| **Phase 1.3** | Satellite Admin Read-Only Audit | `iyou_idp`, `iyou_wun`, `iyou_poly`, `iyou_safe`, `iyou_hive`, `iyou_link` | `admin.py` patches across satellites | Django admin permission tests |
 | **Phase 1.4** | Bridge Air-Gap & Fail-Closed Audit | `iyou_home` | `src-tauri/src/bridge.rs` | Enclave test suite & denial check |
 | **Phase 2.1** | Compile Comprehensive Asset Matrix | `omni_social` | `docs/strategy/ASSET_INVENTORY.md` | DNS and repo registry verification |
 | **Phase 2.2** | Draft Model Purpose Trust Charter | `omni_social` / Legal | Legal charter template with SFC poison pill | Legal review against open-source trust law |

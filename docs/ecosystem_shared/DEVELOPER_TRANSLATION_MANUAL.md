@@ -248,14 +248,18 @@ Performs read-only batch resolution of public keys against the local `contacts.j
   - **Batch Frame Cap:** `1 <= pubkeys.length <= 256` (`MAX_RESOLVE_KEYS`). Oversized frames return `{"type":"error","message":"too_many_pubkeys"}`.
   - **Minimal Privacy Projection:** Hit records MUST contain only `{nickname, trust_level, badge}`. Aliases, attestation receipts, and timestamps MUST NOT be returned.
 
-#### 3.1.4 `SET_PROFILE_METADATA` (RFC-006 Profile Claim / Update)
-Claims or updates profile metadata for a persona in the enclave vault.
+#### 3.1.4 `SET_PROFILE_METADATA` (RFC-006 Profile Claim / Update & Two-Way Reconciliation)
+Claims or updates profile metadata for a non-L0 persona in the local `iyou_home` enclave vault (`vault.json`). Under reconciled `RFC-006`:
+- **`iyou_link` (`https://link.iyou.me`)** is the **Global Handle Registrar** owning global handle uniqueness and `[N]` collision disambiguation (`alice` → `alice[1]`).
+- **`iyou_home` (`vault.json`)** is the user's local sovereign identity custodian and Port `9001` (`wss://home.iyou.me:9001`) broadcaster.
+- **`iyou_wun`** (and sibling satellites) consumes `@handle` via `profile_sync` and delegates handle claiming to `iyou_link`.
+
 - **Request Frame:**
   ```json
   {
     "type": "SET_PROFILE_METADATA",
     "profile_id": "",
-    "handle": "@dcbyers13",
+    "handle": "@dcbyers13[1]",
     "display_name": "Dan Byers",
     "avatar_url": "http://127.0.0.1:9002/<sha256hex>",
     "banner_url": "https://cdn.iyou.me/banners/b.png",
@@ -264,10 +268,15 @@ Claims or updates profile metadata for a persona in the enclave vault.
   ```
 - **Resolution & Security Rules:**
   - `profile_id`: Optional. Empty string defaults to the active Level 1 Public Persona.
-  - **Air-Gap Invariant:** Targeting Level 0 Anchor (`is_system_reserved` / `level == 0`) immediately returns `ERR_AIR_GAP_VIOLATION` (fail-closed, no write).
-  - **Normalization:** Trims whitespace, strips leading `@`, validates `^[a-zA-Z0-9_-]{3,30}$`. Derives canonical NIP-05: `f"{handle}@iyou.me"`.
-  - **Atomicity & Persistence:** Persists to `vault.json` via staging file + atomic rename.
-  - **Broadcast:** Enclave dispatches `profile_sync` to all active Port 9001 clients and replies with an echo ack to the caller.
+  - **Air-Gap Invariant:** Targeting Level 0 Anchor (`level == 0` / `derivation_index == 0` / `is_system_reserved`) immediately returns `ERR_AIR_GAP_VIOLATION` (fail-closed, no write).
+  - **Canonical Handle Normalization:** Trims ASCII whitespace, strips leading `@`, lowercases ASCII, enforces max 48 stored characters, and validates against `^[a-z0-9_-]{3,32}(\[[1-9][0-9]*\])?$` (supporting `[N]` collision suffixes such as `dcbyers13[1]`). Violation returns `ERR_INVALID_HANDLE`.
+  - **DNS-Safe NIP-05 Derivation:** Replaces bracket runs `[\[\]]+` with `_`, trims trailing `_`, and appends `@iyou.me` (e.g., `dcbyers13` → `dcbyers13@iyou.me`; `dcbyers13[1]` → `dcbyers13_1@iyou.me`). `nip05` is always derived by the enclave, never client-supplied.
+  - **Atomicity & Persistence:** Persists to `vault.json` via staging file + `sync_all()` + atomic rename and emits `profile://changed`.
+  - **Broadcast:** Enclave dispatches `profile_sync` to all active Port `9001` clients and replies with an echo ack to the caller.
+- **Two-Way Reconciliation (`iyou_link` ↔ `iyou_home`):**
+  - **Push (`iyou_link` → `iyou_home` `:9001`):** On handle claim or profile update in `iyou_link`, `bridge_client.js` dispatches `SET_PROFILE_METADATA` to `wss://home.iyou.me:9001` (failing silently if `iyou_home` is offline or locked).
+  - **Pull (`iyou_home` → `iyou_link`):** On `enclave_unlock` or unlocked startup, `iyou_home` spawns a non-blocking HTTP query (`GET https://link.iyou.me/api/deck/by-did/<did>/`) strictly for non-L0 personas (`level >= 1 && derivation_index >= 1 && !is_system_reserved` — **never** querying `Level 0` Anchor DIDs). When a claimed handle is returned, `iyou_home` normalizes the handle, derives DNS-safe `nip05`, atomically updates `vault.json`, emits `profile://changed`, and broadcasts `profile_sync` over `:9001`.
+- **Mobile Pairing & Delta Sync Parity:** See `SOVEREIGN_ENCLAVE_CORE_SPEC.md` §5.3–§5.4 and `RFC-006` §9.2 for `PairingManifestV2` (`personas[].handle` and `personas[].nip05`, strictly excluding `Level 0`) and `import_mobile_delta` validation + `profile_sync` rebroadcast across `iyou_mobile_swift` and `iyou_mobile_kotlin`.
 
 #### 3.1.5 `profile_sync` (RFC-006 Outbound Broadcast)
 Broadcast by the `iyou_home` bridge to all connected satellite tabs whenever metadata is updated or when the active persona is switched in the enclave.

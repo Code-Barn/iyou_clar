@@ -976,25 +976,28 @@ so a Tier 1 user can confirm and copy their full identity:
 ### 10.3 `body.has-mobile-bottom-nav` Floating Dock Suppression (< 768px)
 
 Satellites that render a mobile bottom navigation dock set
-`body.has-mobile-bottom-nav`. The canonical `_ecosystem_bar.html` ships this
-responsive suppression so the floating Map and Messaging pills never overlap
-the dock:
+`body.has-mobile-bottom-nav`. The canonical `_ecosystem_bar.html` suppresses
+only `#iyou-map-launcher` and the collapsed `#iyou-chat-dock-bar` launcher pill
+on `< 768px` viewports — **never** the outer `#iyou-chat-dock` container or
+`#iyou-chat-dock-panel` — so the chat drawer remains mounted and can slide out
+from the right edge when triggered by the mobile bottom navigation bar (see
+§11.3):
 
 ```css
 @media (max-width: 767px) {
   body.has-mobile-bottom-nav #iyou-map-launcher,
-  body.has-mobile-bottom-nav #iyou-chat-dock,
-  body.has-mobile-bottom-nav [data-iyou-chat-dock],
-  body.has-mobile-bottom-nav .iyou-chat-dock,
-  body.has-mobile-bottom-nav #floating-chat-dock,
-  body.has-mobile-bottom-nav #floating-chat-root {
+  body.has-mobile-bottom-nav #iyou-chat-dock-bar {
     display: none !important;
   }
 }
 ```
 
-Desktop viewports and views without the `has-mobile-bottom-nav` class keep
-both overlays.
+Desktop viewports (`>= 768px`) and views without the `has-mobile-bottom-nav`
+class keep both overlays. On `iyou_chat` (`slug == "chat"`), `_ecosystem_bar.html`
+unconditionally suppresses `#iyou-map-launcher` (`display: none !important;
+visibility: hidden !important; pointer-events: none !important;`) so the
+bottom-left Map pill never overlaps `iyou_chat`'s bottom-left composer controls
+(`📎` and `🌟`) on mobile viewports.
 
 ### 10.4 X/Twitter Scroll Auto-Hide Bottom Dock (12px Dead Zone)
 
@@ -1011,3 +1014,99 @@ Toasts and transient banners MUST use `bottom-20 md:bottom-6 z-50`.
 `bottom-20` clears the mobile bottom dock, `md:bottom-6` restores the compact
 desktop offset, and `z-50` keeps toasts above page content but below Layer 0
 (`z-[9999]`).
+
+---
+
+## 11. Cross-Satellite Messaging & Mobile Right-Edge Auxiliary Drawer Standard
+
+To eliminate duplicate chat implementations across satellites and enclaves while
+giving mobile users a predictable, gesture-safe real-time messaging surface, all
+ecosystem apps adhere to the following unified messaging and auxiliary drawer
+contract.
+
+### 11.1 Single Source of Truth (`iyou_chat`)
+
+All user-facing messaging across the federation is consolidated into
+**`iyou_chat`** (`https://chat.iyou.me`):
+
+- **Standalone PWA (`https://chat.iyou.me`):** Full-screen sovereign messenger
+  (RFC 7395 XMPP over WebSocket, XEP-0077, XEP-0280 Message Carbons, XEP-0313
+  MAM Archive, XEP-0045 MUC, OMEMO E2EE).
+- **Embeddable Dock (`/dock/` iframe & `dock_embed.js`):** Canonical embeddable
+  chat widget injected into host satellites.
+- **No Parallel Messaging UIs:** Host satellites (`iyou_wun`, `iyou_talk`,
+  `iyou_ride`, etc.) and desktop enclaves (`iyou_home`) **MUST NOT** maintain
+  parallel user-facing chat UIs. Inside `iyou_home`, the primary chat tab is
+  shelved under **Developer Tools** as the `Local XMPP Loopback Harness (:5222)`,
+  keeping the desktop enclave focused on Identity Security, Contact Vault
+  (`contacts.json`), and Blossom storage while preserving the `:5222`, `:9001`,
+  and `:9002` background daemons.
+
+### 11.2 Desktop Dock Geometry (`>= 768px`)
+
+Host satellites embed `https://chat.iyou.me/static/js/dock_embed.js` (with a
+cache-busting query string, e.g., `?v=<release>`):
+
+- **Collapsed Bar (`#iyou-chat-dock-bar`):** Anchored flush to the bottom-right
+  edge at `bottom: 0; right: 5rem;` (`z-index: 9990`), deliberately leaving
+  `right: 1.5rem` unobstructed for per-app scroll-to-top buttons.
+- **Expanded Panel (`#iyou-chat-dock-panel`):** Expands upward from the dock
+  bar at canonical dimensions **`360px × 520px`**, hosting the `/dock/` iframe
+  with unread badge telemetry and a `↗` popout button to `https://chat.iyou.me`.
+
+### 11.3 Mobile Right-Edge Slide-Out Drawer (`< 768px`)
+
+On compact viewports (`< 768px`), the chat dock transitions from a bottom-right
+tab bar to a right-edge slide-out auxiliary drawer:
+
+1. **Bar-Only CSS Suppression:** `_ecosystem_bar.html` hides **only**
+   `#iyou-chat-dock-bar` (never `#iyou-chat-dock` or `#iyou-chat-dock-panel`)
+   inside `@media (max-width: 767px)` when `body.has-mobile-bottom-nav` is set,
+   ensuring the drawer container remains mounted in the DOM.
+2. **Bottom-Nav Offset & Trigger Wiring:** Satellites with mobile bottom
+   navigation bars declare `data-mobile-bottom-offset="<height>"` (for example
+   `data-mobile-bottom-offset="64px"`) on the `dock_embed.js` `<script>` tag so
+   the drawer clears the bottom nav bar, and wire their mobile **CHAT** button
+   to `window.IyouChatDock.toggle()`:
+   ```html
+   <script
+     src="https://chat.iyou.me/static/js/dock_embed.js?v=20261206"
+     data-mobile-bottom-offset="64px"
+     defer
+   ></script>
+   ```
+   Normal tap invokes `window.IyouChatDock.toggle()`; `Cmd/Ctrl+Click`,
+   middle-click, and the drawer header's `↗` popout button preserve direct
+   full-screen navigation to `https://chat.iyou.me`.
+3. **Map Pill Suppression on `iyou_chat`:** When generating `_ecosystem_bar.html`
+   for `slug == "chat"`, `scripts/generate_templates.py` emits CSS hiding
+   `#iyou-map-launcher` (`display: none !important; visibility: hidden !important;
+   pointer-events: none !important;`) so the floating bottom-left Map pill never
+   overlaps `iyou_chat`'s bottom-left composer controls (`📎` and `🌟`) on
+   mobile viewports.
+
+### 11.4 Right-Edge Spatial Grammar & Mutual Exclusion
+
+Across all satellites, viewport edges follow a strict spatial grammar:
+
+- **Right Edge — Auxiliary Real-Time Overlays (Mutually Exclusive Slot):**
+  **Notifications** and **Chat** share the **right viewport edge** as a single
+  mutually exclusive drawer slot. Only one right-edge overlay may be open at a
+  time: opening Chat closes Notifications, and opening Notifications closes Chat.
+- **Z-Index Stacking:** The active mobile chat drawer (`#iyou-chat-dock-panel`)
+  renders at **`z-index: 9995`** over its backdrop scrim at **`z-index: 9994`**,
+  sitting above page content and mobile bottom nav while remaining below the
+  Layer 0 ecosystem bar (`z-index: 9999`).
+- **Event Coordination Contract:** `dock_embed.js` and host satellites
+  coordinate open/closed state and unread counters exclusively through two
+  canonical `window` custom events:
+  - `iyou:chat:state` — dispatched when the chat drawer opens or closes so the
+    host satellite dismisses any open Notifications drawer and updates active
+    bottom-nav button state.
+  - `iyou:chat:unread_update` — dispatched whenever unread message counts
+    change so host satellites update the unread badge on their mobile **CHAT**
+    bottom-nav control without polling.
+- **Left Edge — Primary Navigation & iOS Gesture Safety:** Reserving the left
+  viewport edge exclusively for primary navigation (and never anchoring
+  slide-out auxiliary overlays to the left edge) prevents touch-gesture
+  collisions with iOS Safari's native left-edge swipe-back gesture.

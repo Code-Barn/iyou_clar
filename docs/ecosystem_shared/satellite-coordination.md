@@ -1,7 +1,7 @@
 # Satellite Coordination Index
 
 **Hub:** `omni_social`
-**Last synced:** 2026-10-02
+**Last synced:** 2026-12-06
 
 Each satellite repo has a `TODO.md` in its root, orchestrated from this central hub.
 Edit tasks here first, then propagate to the satellite repos via their agents.
@@ -34,13 +34,13 @@ Edit tasks here first, then propagate to the satellite repos via their agents.
 | iyou_dev | `~/CODE_BASE/iyou_dev/` | [TODO.md](../../../iyou_dev/TODO.md) | 🟡 Onboarding | Developer Portal & API Docs. Color: `zinc`. |
 | iyou_spot | `~/CODE_BASE/iyou_spot/` | [TODO.md](../../../iyou_spot/TODO.md) | 🟡 Onboarding | Local Discovery & Recommendations. Color: `pink`. |
 | iyou_baba | `~/CODE_BASE/iyou_baba/` | [TODO.md](../../../iyou_baba/TODO.md) | 🟢 Operational (PKCE Secretless) | Sovereign Sticker Vault, Discovery Index & Curation Foundry. Color: `blue`. Domain: `baba.iyou.me`. Dev port: 8016. Cookie namespaces: `baba_sessionid`, `baba_csrftoken`. |
-| iyou_chat | `~/CODE_BASE/iyou_chat/` | [TODO.md](../../../iyou_chat/TODO.md) | 🟡 Onboarding (target: PKCE Secretless) | Sovereign Messenger Hub, MAM Archive, standalone messenger UI, and embeddable dock bundle. Color: `blue` (#3B82F6). Dev port: `8017`. Domain: `chat.iyou.me`. |
+| iyou_chat | `~/CODE_BASE/iyou_chat/` | [TODO.md](../../../iyou_chat/TODO.md) | ✅ Hardened / Operational | Authoritative Sovereign Messenger Hub (RFC 7395 XMPP, XEP-0077, XEP-0280 Carbons, XEP-0313 MAM, XEP-0045 MUC, OMEMO E2EE, standalone PWA, `/dock/` iframe, and responsive right-edge `dock_embed.js`). Color: `blue` (`#3B82F6`). Dev port: `8017`. Domain: `chat.iyou.me`. Client ID: `iyou-chat-satellite-client`. |
 | iyou_dine | `~/CODE_BASE/iyou_dine/` | [TODO.md](../../../iyou_dine/TODO.md) | 🟢 Operational (PKCE Secretless) | Sovereign Restaurant Operating System, 0% Take-Rate Settlement, Line-to-Floor Telemetry. Color: `amber` (`#F59E0B`). Port: `8028`. Path: `~/CODE_BASE/iyou_dine`. Domain: `dine.iyou.me`. Client ID: `iyou-dine-satellite-client`. Cookie namespaces: `dine_sessionid`, `dine_csrftoken`, `dine_theme`. Badge: `RESTAURANT OS`. |
 | iyou_show | `~/CODE_BASE/iyou_show/` | [TODO.md](../../../iyou_show/TODO.md) | 🟡 Incubating (target: PKCE Secretless) | Zero-Custody Video Channel Indexer & Multi-Source Player (`Plyr.js`). Color: `rose` (`#F43F5E`). Port: `8029`. Domain: `show.iyou.me`. Client ID: `iyou-show-satellite-client`. Cookie namespaces: `show_sessionid`, `show_csrftoken`. Badge: `VIDEO INDEX`. |
 | iyou_muse | `~/CODE_BASE/iyou_muse/` | [TODO.md](../../../iyou_muse/TODO.md) | 🟡 Incubating (target: PKCE Secretless) | Attribution-First Public Exhibition Gallery (Blossom `BUD-01` + Kind `1063`). Color: `indigo` (`#6366F1`). Port: `8030`. Domain: `muse.iyou.me`. Client ID: `iyou-muse-satellite-client`. Cookie namespaces: `muse_sessionid`, `muse_csrftoken`. Badge: `EXHIBITION`. |
 | iyou_hear | `~/CODE_BASE/iyou_hear/` | [TODO.md](../../../iyou_hear/TODO.md) | 🟡 Incubating (target: PKCE Secretless) | Sovereign Audio, Podcast & Value-for-Value Stream Router (`Howler.js` + WebLN). Color: `amber` (`#F59E0B`). Port: `8031`. Domain: `hear.iyou.me`. Client ID: `iyou-hear-satellite-client`. Cookie namespaces: `hear_sessionid`, `hear_csrftoken`. Badge: `AUDIO & V4V`. |
 | iyou_meet | `~/CODE_BASE/iyou_meet/` | [TODO.md](../../../iyou_meet/TODO.md) | 🟡 Incubating (target: PKCE Secretless) | Sovereign Video Conferencing & Physical Meetup Orchestration (WebRTC Jitsi + Geohash). Color: `emerald` (`#10B981`). Port: `8018`. Domain: `meet.iyou.me`. Client ID: `iyou-meet-satellite-client`. Cookie namespaces: `meet_sessionid`, `meet_csrftoken`. Badge: `VIDEO & RENDEZVOUS`. |
-| iyou_link | `~/CODE_BASE/iyou_link/` | [TODO.md](../../../iyou_link/TODO.md) | 🟡 Onboarding (target: PKCE Secretless) | Sovereign Short URL & Redirect Gateway (`iyou-link-satellite-client`, port `8032`, badge `SHORT URL & ROUTING`). |
+| iyou_link | `~/CODE_BASE/iyou_link/` | [TODO.md](../../../iyou_link/TODO.md) | 🟡 Onboarding (target: PKCE Secretless) | **Global Handle Registrar & Sovereign Link Deck** — global `@handle` uniqueness & `[N]` collision registrar (`alice` → `alice[1]`), public `GET /api/deck/by-did/<did>/` resolver, and sovereign redirect gateway (`iyou-link-satellite-client`, port `8032`, badge `SHORT URL & ROUTING`). |
 | iyou_peer | `~/CODE_BASE/iyou_peer/` | [TODO.md](../../../iyou_peer/TODO.md) | 🟡 Incubating | Peer Advisory (1-on-1 practitioner mentorship, diagnostic audits & blueprint reviews). |
 
 ### Sovereign Hardware Enclaves & Native Bridges (Outside / Top of Map)
@@ -80,6 +80,17 @@ Edit tasks here first, then propagate to the satellite repos via their agents.
 |:---|:---|:---|:---|
 | Ecosystem bar gap drift | iyou_name | Resolved | Scoped reset applied 2026-07-14 |
 | Bootstrap→Tailwind eval | iyou_name | Potential | Not committed — pending decision |
+
+### Unified Messaging & Mobile Right-Edge Auxiliary Drawer
+
+Canonical spec: `docs/specs/STANDARD_UI_SPECIFICATION.md` §10.3 & §11 (`Cross-Satellite Messaging & Mobile Right-Edge Auxiliary Drawer Standard`). All user-facing messaging is consolidated in `iyou_chat`; mobile satellites share the right viewport edge as a mutually exclusive slot for Notifications and Chat (`z-index: 9995` panel / `9994` backdrop scrim, coordinated via `iyou:chat:state` and `iyou:chat:unread_update`).
+
+| Ticket | Target Repo | Status | Notes |
+|:---|:---|:---|:---|
+| MSG-001 — Authoritative Messaging Engine & Responsive Right-Edge `dock_embed.js` | iyou_chat | ✅ Complete | Consolidated standalone PWA (`https://chat.iyou.me`), `/dock/` iframe, and `dock_embed.js` (desktop `bottom: 0; right: 5rem`, `360px × 520px`; mobile `< 768px` right-edge slide-out drawer with `data-mobile-bottom-offset`); `#iyou-map-launcher` suppressed on `chat` so bottom-left composer controls (`📎` / `🌟`) remain clear. |
+| MSG-002 — Mobile Bottom Nav CHAT Drawer & Mutual Exclusion | iyou_wun | ✅ Complete | Mobile bottom nav **CHAT** wired to `window.IyouChatDock.toggle()` (preserving `Cmd/Ctrl+Click`, middle-click, and `↗` popout to `https://chat.iyou.me`) with mutually exclusive right-edge Notifications coordination via `iyou:chat:state` and `iyou:chat:unread_update`. |
+| MSG-003 — Enclave Consolidation (Shelve Primary Chat Tab) | iyou_home | ✅ Complete | Primary chat tab shelved into Developer Tools (`Local XMPP Loopback Harness (:5222)`), keeping the desktop enclave focused on Identity Security, Contact Vault (`contacts.json`), and Blossom storage while preserving `:5222` / `:9001` / `:9002` daemons. |
+| MSG-004 — Layer 0 Mobile Dock CSS & Fleet Regeneration | omni_social (fleet) | ✅ Complete | Updated `ECOSYSTEM_BAR_TEMPLATE` to suppress only `#iyou-chat-dock-bar` (and `#iyou-map-launcher` where configured / unconditionally on `chat`) on `< 768px`, preserving mounted `#iyou-chat-dock` / `#iyou-chat-dock-panel`; regenerated templates and synced shared specs across fleet. |
 
 ### Geographic Locality Subdomains & TLS
 
@@ -163,7 +174,7 @@ Canonical spec: `docs/specs/BRAND_ASSET_STANDARDIZATION_SPEC.md`. Filename-gramm
 | **Protocol Integrity & Post-Mortem Governance** | [`PROTOCOL_INTEGRITY_AND_POST_MORTEM_GOVERNANCE.md`](strategy/PROTOCOL_INTEGRITY_AND_POST_MORTEM_GOVERNANCE.md) | Canonical Living Spec | Long-term North Star for existential risk mitigation, Perpetual Purpose Trust legal shielding, client-side invariant verification engine, Merkle vote root domain separation, temporal drift guards ($\pm 900\text{s}$), dead-man key decay, and hydra relay federation. |
 | **Immediate Integrity Execution Plan** | [`IMMEDIATE_INTEGRITY_EXECUTION_PLAN.md`](strategy/IMMEDIATE_INTEGRITY_EXECUTION_PLAN.md) | Active Execution Blueprint | Tactical sprint rollout: Phase 1 near-term zero-cost engineering (Invariant Alert hook specs `INVARIANT_ALERT_PUSH`, read-only database guards, fail-closed bridge checks), Phase 2 entity ring-fencing & Purpose Trust charter drafting, Phase 3 automated key decay & community witnesses. |
 | **Dependent Identity & Graduation Spec** | [`DEPENDENT_IDENTITY_AND_GRADUATION_SPEC.md`](specs/DEPENDENT_IDENTITY_AND_GRADUATION_SPEC.md) | Canonical Living Spec | Parent-stewarded minors: client-side Web-of-Trust graph distance replaces intrusive cloud age verification; `iyou_home` enclave child subkey derivation (`m/iyou/dependent/<index>`); zero-PII `DependentTokenSlot` age-bracket VCs signed by parent DID; 5-year Trust Ladder (Stages 1–3); Sovereign Graduation zero-loss key export; automated restorative intervention (`iyou_safe` → `iyou_talk` COGS/POGS routing). |
-| **Universal Profile Metadata & Cross-Satellite Sync (RFC-006)** | [`specs/RFC-006-universal-profile-metadata.md`](specs/RFC-006-universal-profile-metadata.md) | Canonical Living Spec (Implemented v0.2.2) | Universal profile metadata (handle, display name, avatar, banner, bio, nip05); `SET_PROFILE_METADATA` ingress & `profile_sync` Port 9001 broadcast; Level 0 air-gap enforcement; canonical `.mesh-user-handle` / `.mesh-user-avatar` reactive DOM hydration without reload. |
+| **Universal Profile Metadata & Cross-Satellite Sync (RFC-006)** | [`specs/RFC-006-universal-profile-metadata.md`](specs/RFC-006-universal-profile-metadata.md) | Canonical Living Spec (`iyou_home v0.2.13` Complete — Reconciled v1.2.0) | Reconciled registrar/custodian split (`iyou_link` global `@handle` & `[N]` collision registrar; `iyou_home` `vault.json` local custodian & `:9001` broadcaster; `iyou_wun` consumer/delegator); `^[a-z0-9_-]{3,32}(\[[1-9][0-9]*\])?$` grammar & DNS-safe NIP-05 (`dcbyers13[1]` → `dcbyers13_1@iyou.me`); two-way `SET_PROFILE_METADATA` push + non-blocking `by-did` pull (L0 excluded); `PairingManifestV2` / `import_mobile_delta` parity. |
 | **Canonical Creator Ecosystem Spec** | [`specs/CREATOR_ECOSYSTEM_SPEC.md`](specs/CREATOR_ECOSYSTEM_SPEC.md) | Canonical Living Spec (`OMNI-CREATOR-SPEC-V1`) | Strict separation of concerns (Creator vs. Artifact vs. Stream): `iyou_clar` identity & multi-platform link registry (`CreatorPlatformLink`), `iyou_muse` attribution-first exhibition gallery (Blossom `BUD-01` + Nostr Kind `1063`), `iyou_show` zero-custody Plyr.js multi-source player, and `iyou_hear` sovereign V4V audio router; inherited `dep.bracket` youth ring-fencing and zero-custody storage invariants. |
 | **Ecosystem Vision & Dual-Entity Charter** | [`strategy/ECOSYSTEM_VISION_AND_DUAL_ENTITY_CHARTER.md`](strategy/ECOSYSTEM_VISION_AND_DUAL_ENTITY_CHARTER.md) | Canonical Living Charter | Defines Perpetual Purpose Trust vs. Byers Brands LLC separation, OMNI mythos, moderation posture, and launch perimeter roadmap. |
 | **Mission-Aligned Monetization & Pre-PPT Charter** | [`strategy/MISSION_MONETIZATION_AND_PPT_BRIDGE.md`](strategy/MISSION_MONETIZATION_AND_PPT_BRIDGE.md) | Canonical Operating Charter (`OMNI-STRAT-MONETIZATION-V1`) | Codified operating charter: The 4 Immutable Mission Invariants (0% protocol take-rate, $0 forever single-operator baseline, zero-surveillance ads, copyleft poison pill), 6 Approved Commercial Engines (Multi-Unit Pro, Municipal Appliances, Infrastructure Leases, Managed Custodial, Physical Hardware, Contextual Sponsorships), and 3-Phase Pre-PPT Bootstrap Bridge. |
@@ -185,11 +196,16 @@ cd ~/CODE_BASE/omni_social
 
 ---
 
-### RFC-006 Reactive Header Hydration Rollout
+### RFC-006 Universal Handle Registrar, Two-Way Sync & Reactive Header Rollout
 
 | Ticket | Target Repo | Status | Notes |
 |:---|:---|:---|:---|
-| RFC-006 — Bridge Client Event Dispatch | iyou_wun | Open | Wire bridge client to emit `window.dispatchEvent(new CustomEvent("meshProfileSync", { detail: profile }))` upon receiving `profile_sync` / `get_profile`. |
+| RFC-006 — Core Enclave Vault & `:9001` Broadcast (`v0.2.13`) | iyou_home | ✅ Complete (`v0.2.13`) | Core `vault.json` profile metadata schema, `SET_PROFILE_METADATA` ingress, `get_profile` / `profile_sync` Port `9001` broadcast, and Level 0 air-gap enforcement shipped in `iyou_home v0.2.13`. |
+| RFC-006 — Global `[N]` Registrar, `by-did` API & `:9001` Push | iyou_link | ✅ Complete (`3d41771`) | Enforce canonical `^[a-z0-9_-]{3,32}(\[[1-9][0-9]*\])?$` grammar (`alice` → `alice[1]`, max 48 chars), expose `GET /api/deck/by-did/<did>/`, and push `SET_PROFILE_METADATA` via `bridge_client.js` to `wss://home.iyou.me:9001` (failing silently when offline). |
+| RFC-006 — `[N]` Handles, `by-did` Pull & Mobile Delta Parity | iyou_home | ✅ Complete (`11ed261` / `v0.2.14`) | Adopt `[N]` collision handle grammar + DNS-safe NIP-05 (`dcbyers13[1]` → `dcbyers13_1@iyou.me`); spawn non-blocking `GET https://link.iyou.me/api/deck/by-did/<did>/` pull on `enclave_unlock` / unlocked startup (strictly skipping Level 0), emit `profile://changed` & broadcast `profile_sync`; wire `PairingManifestV2` / `import_mobile_delta` handle+NIP-05 validation & rebroadcast. |
+| RFC-006 — Consume `profile_sync` & Delegate Claiming | iyou_wun | ✅ Complete (`cf7c57e`) | Wire bridge client to emit `window.dispatchEvent(new CustomEvent("meshProfileSync", { detail: profile }))` on `profile_sync` / `get_profile` and delegate handle claiming UI to `iyou_link` (`https://link.iyou.me`). |
+| RFC-006 — Bridge Client Event Dispatch & Reactive Header | iyou_chat | ✅ Complete (`2fb4e5c`) | Wire bridge client to emit `window.dispatchEvent(new CustomEvent("meshProfileSync", { detail: profile }))` upon receiving `profile_sync` / `get_profile` with reactive header handle/avatar updates. |
+| RFC-006 — Bridge Client Event Dispatch & Reactive Header | iyou_meet | ✅ Complete (`60a0191`) | Wire bridge client to emit `window.dispatchEvent(new CustomEvent("meshProfileSync", { detail: profile }))` upon receiving `profile_sync` / `get_profile` with reactive header handle/avatar updates. |
 | RFC-006 — Bridge Client Event Dispatch | iyou_poly | Open | Wire bridge client to emit `window.dispatchEvent(new CustomEvent("meshProfileSync", { detail: profile }))` upon receiving `profile_sync` / `get_profile`. |
 | RFC-006 — Bridge Client Event Dispatch | iyou_talk | Open | Wire bridge client to emit `window.dispatchEvent(new CustomEvent("meshProfileSync", { detail: profile }))` upon receiving `profile_sync` / `get_profile`. |
 
@@ -273,4 +289,4 @@ Roadmap for `OMNI-DEP-GRAD-SPEC-V1` (`docs/specs/DEPENDENT_IDENTITY_AND_GRADUATI
 ## Sync Status
 
 - **Shared spec propagation** (`scripts/sync_ecosystem_specs.py`): Fully synchronized across 33 ecosystem repositories and enclaves carrying identical canonical copies of `AUTH_FLOW_SPECIFICATION.md`, `OMNI_SOCIAL_AUTH_STANDARDIZATION.md`, `PROJECT_ZERO_SPEC.md`, `OMNI_SOCIAL_PEER_FEDERATION_SPEC.md`, `DEPENDENT_IDENTITY_AND_GRADUATION_SPEC.md`, `RFC-006-universal-profile-metadata.md`, `SOVEREIGN_ENCLAVE_CORE_SPEC.md` (`OMNI-ENCLAVE-SPEC-V1`), `ENCLAVE_VISUAL_LANGUAGE_SPEC.md` (`OMNI-ENCLAVE-UI-V1`), `DEVELOPER_TRANSLATION_MANUAL.md`, `satellite-coordination.md`, `LONG_TERM_AUTH_TOPOLOGY.md`, `MULTI_TIER_IDENTITY_LIFECYCLE.md`, `STANDARD_UI_SPECIFICATION.md`, `PROTOCOL_INTEGRITY_AND_POST_MORTEM_GOVERNANCE.md`, `IMMEDIATE_INTEGRITY_EXECUTION_PLAN.md`, `_persona_enclave.html`, and `auth_pkce.py` under `docs/ecosystem_shared/`.
-- **Last sync:** 2026-11-21
+- **Last sync:** 2026-12-06
