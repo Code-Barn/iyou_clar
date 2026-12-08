@@ -51,7 +51,7 @@ The ecosystem UI specification defines visual and behavioral contracts, implemen
 
 ## 2. Layer 0: Sovereign Ecosystem Bar
 
-The Layer 0 bar provides continuous, non-intrusive navigation across all 20 applications of the sovereign mesh.
+The Layer 0 bar provides continuous, non-intrusive navigation across all 28 applications of the sovereign mesh.
 
 ### 2.1 Structural & Motion Design
 - **Positioning**: Fixed to the viewport top (`fixed top-0 left-0 right-0 z-[9999]`).
@@ -74,7 +74,7 @@ The Layer 0 drawer inverts its chroma between color schemes to remain intentiona
               class="text-xs text-slate-400 hover:text-white dark:text-slate-600 dark:hover:text-slate-900 px-2 py-0.5 rounded bg-slate-800/80 dark:bg-slate-200 dark:hover:bg-slate-300 transition"
               onclick="closeEcosystemBar(event)">✕ Close</button>
     </div>
-    <!-- 20-App Links Flow (per-app colors + dark variants) -->
+    <!-- 28-App Links Flow (per-app colors + dark variants) -->
   </div>
   <div class="h-2 w-full bg-{color}-600 dark:bg-{color}-500 cursor-pointer flex justify-center items-center select-none" onclick="toggleEcosystemBar(event)">
     <div class="w-8 h-1 bg-{color}-200 dark:bg-{color}-900 rounded-full opacity-80"></div>
@@ -87,31 +87,39 @@ The Layer 0 drawer inverts its chroma between color schemes to remain intentiona
 - **Link contrast**: Every app link ships paired light/dark classes (e.g. `text-violet-400 hover:text-violet-300 dark:text-violet-700 dark:hover:text-violet-600`) so the per-app color stream remains legible in both modes. Section separators use `<span class="text-slate-700 dark:text-slate-400">/</span>`.
 - **Mesh chrome border**: The Layer 0 outer border is bound to the satellite accent (`border-slate-800` light, `dark:border-{color}-500` dark, 2px in dark). Per-app accents appear in the link stream and in the collapsed 4px lip / pull handle (`bg-{color}-600 dark:bg-{color}-500` strip + `bg-{color}-200 dark:bg-{color}-900` pill), which binds to each satellite's accent color so the resting lip is always visible. Title chrome remains violet-400/violet-700 in both modes for mesh identity.
 
-### 2.2 The 20-App Multi-Colored Stream
-Links are ordered by protocol topology and color-coded with distinct Tailwind CSS palette accents, separated by dark slashes (`<span class="text-slate-700">/</span>`). The active application is highlighted using `text-__COLOR__-400 font-bold underline`:
+### 2.2 The 28-App Multi-Colored Stream
+Links are ordered by protocol topology (Gate → Core → Nucleus → Ring 1 → Ring 2 → Ring 3) and color-coded with distinct Tailwind CSS palette accents, separated by dark slashes (`<span class="text-slate-700 dark:text-slate-400">/</span>`). Active (`ACTIVE`) and `BETA` satellites render as direct `<a href="...">` links (the current application highlighted with `text-__COLOR__-400 font-bold underline`), while `DEV_WIP` and `INCUBATING` satellites render as intercept `<button>` triggers opening the Co-Developer modal. Canonical metadata is owned by `ECOSYSTEM_CATALOG` in `scripts/generate_templates.py` (see `ECOSYSTEM_CANONICAL_ROSTER.md`):
 
-| App Slug | Subdomain | Palette Color Class | Semantic Domain |
-|:---|:---|:---|:---|
-| `idp` | `https://iyou.me` | `text-slate-400 hover:text-white` | Root Identity Provider |
-| `wun` | `https://wun.iyou.me` | `text-violet-400 hover:text-violet-300` | Profile & Sovereign Space |
-| `poly` | `https://poly.iyou.me` | `text-purple-400 hover:text-purple-300` | Consensus & Governance |
-| `name` | `https://name.iyou.me` | `text-teal-400 hover:text-teal-300` | Decentralized Naming |
-| `hive` | `https://hive.iyou.me` | `text-orange-400 hover:text-orange-300` | Communal Vaults & Storage |
-| `ride` | `https://ride.iyou.me` | `text-lime-400 hover:text-lime-300` | Sovereign Transport |
-| `dctech`| `https://dctech.iyou.me` | `text-indigo-400 hover:text-indigo-300`| Developer Portal |
-| `safe` | `https://safe.iyou.me` | `text-rose-400 hover:text-rose-300` | Key Escrow & Recovery |
-| `talk` | `https://talk.iyou.me` | `text-cyan-400 hover:text-cyan-300` | P2P Encrypted Comms |
-| `clar` | `https://clar.iyou.me` | `text-emerald-400 hover:text-emerald-300`| Verification & Auditing |
-| `play` | `https://play.iyou.me` | `text-amber-400 hover:text-amber-300` | Entertainment & Media |
-| `blog` | `https://blog.iyou.me` | `text-sky-400 hover:text-sky-300` | Sovereign Publishing |
-| `help` | `https://help.iyou.me` | `text-red-400 hover:text-red-300` | Support & Documentation |
-| `draw` | `https://draw.iyou.me` | `text-fuchsia-400 hover:text-fuchsia-300`| Collaborative Canvas |
-| `life` | `https://life.iyou.me` | `text-sky-400 hover:text-sky-300` | Health & Wellbeing |
-| `walk` | `https://walk.iyou.me` | `text-green-400 hover:text-green-300` | Navigation & Tracking |
-| `stay` | `https://stay.iyou.me` | `text-yellow-400 hover:text-yellow-300` | Hospitality & Spaces |
-| `dev` | `https://dev.iyou.me` | `text-zinc-400 hover:text-zinc-300` | Mesh Testbed |
-| `spot` | `https://spot.iyou.me` | `text-pink-400 hover:text-pink-300` | Events & Geolocation |
-| `baba` | `https://baba.iyou.me` | `text-blue-400 hover:text-blue-300` | Sovereign Sticker Vault |
+| App Slug | Subdomain | Status | Palette Color Class | Semantic Domain |
+|:---|:---|:---|:---|:---|
+| `idp` | `https://iyou.me` | `ACTIVE` | `text-slate-400 hover:text-white` | Root Identity Provider & Sovereign Authentication |
+| `link` | `https://link.iyou.me` | `ACTIVE` | `text-violet-400 hover:text-violet-300` | Sovereign Link Deck, Profile Projection & Universal Routing (Core Hub) |
+| `wun` | `https://wun.iyou.me` | `ACTIVE` | `text-violet-400 hover:text-violet-300` | Social Hub & Sovereign Profile Space |
+| `chat` | `https://chat.iyou.me` | `ACTIVE` | `text-blue-400 hover:text-blue-300` | Sovereign Messenger Hub, MAM Archive & Standalone Dock |
+| `meet` | `https://meet.iyou.me` | `ACTIVE` | `text-emerald-400 hover:text-emerald-300` | Sovereign Video Conferencing & Physical Meetup Orchestration |
+| `poly` | `https://poly.iyou.me` | `ACTIVE` | `text-purple-400 hover:text-purple-300` | Stateless Consensus Engine & Governance Ledger |
+| `name` | `https://name.iyou.me` | `ACTIVE` | `text-teal-400 hover:text-teal-300` | Kinship Graph & Lineage Provenance Ledger |
+| `hive` | `https://hive.iyou.me` | `BETA` | `text-orange-400 hover:text-orange-300` | Communal Vaults & Legal Proofs |
+| `show` | `https://show.iyou.me` | `ACTIVE` | `text-rose-400 hover:text-rose-300` | Zero-Custody Video Channel Indexer & Multi-Source Player |
+| `hear` | `https://hear.iyou.me` | `ACTIVE` | `text-amber-400 hover:text-amber-300` | Sovereign Audio, Podcast & Value-for-Value Stream Router |
+| `clar` | `https://clar.iyou.me` | `ACTIVE` | `text-emerald-400 hover:text-emerald-300` | Curated Ledger of Authority & Ranking |
+| `muse` | `https://muse.iyou.me` | `ACTIVE` | `text-indigo-400 hover:text-indigo-300` | Attribution-First Public Exhibition Gallery |
+| `ride` | `https://ride.iyou.me` | `DEV_WIP` | `text-lime-400 hover:text-lime-300` | Sovereign Transport & Auction Dispatch |
+| `dctech` | `https://dctech.iyou.me` | `DEV_WIP` | `text-indigo-400 hover:text-indigo-300` | Corporate Portal & Security Hardening |
+| `safe` | `https://safe.iyou.me` | `DEV_WIP` | `text-rose-400 hover:text-rose-300` | Key Escrow & Emergency Recovery |
+| `talk` | `https://talk.iyou.me` | `INCUBATING` | `text-cyan-400 hover:text-cyan-300` | P2P Encrypted Comms & Peer Support |
+| `play` | `https://play.iyou.me` | `INCUBATING` | `text-amber-400 hover:text-amber-300` | Athletics Master & Sovereign Events |
+| `blog` | `https://blog.iyou.me` | `INCUBATING` | `text-sky-400 hover:text-sky-300` | Censorship-Resistant Sovereign Publishing |
+| `help` | `https://help.iyou.me` | `INCUBATING` | `text-red-400 hover:text-red-300` | Help, Documentation & User Guidance |
+| `draw` | `https://draw.iyou.me` | `BETA` | `text-fuchsia-400 hover:text-fuchsia-300` | Visual Creation Studio |
+| `life` | `https://life.iyou.me` | `DEV_WIP` | `text-sky-400 hover:text-sky-300` | Memorial & Sovereign Legacy Archive |
+| `walk` | `https://walk.iyou.me` | `INCUBATING` | `text-green-400 hover:text-green-300` | Pedestrian Navigation & Sovereign Mesh |
+| `stay` | `https://stay.iyou.me` | `DEV_WIP` | `text-yellow-400 hover:text-yellow-300` | Hospitality & Sovereign Spaces |
+| `dev` | `https://dev.iyou.me` | `INCUBATING` | `text-zinc-400 hover:text-zinc-300` | Mesh Operations & Developer Portal |
+| `spot` | `https://spot.iyou.me` | `DEV_WIP` | `text-pink-400 hover:text-pink-300` | Local Geolocation & Community Discovery |
+| `baba` | `https://baba.iyou.me` | `INCUBATING` | `text-blue-400 hover:text-blue-300` | Sovereign Sticker Vault & Curation Foundry |
+| `dine` | `https://dine.iyou.me` | `INCUBATING` | `text-amber-400 hover:text-amber-300` | Sovereign Restaurant Operating System, 0% Take-Rate Settlement & Line-to-Floor Telemetry |
+| `peer` | `https://peer.iyou.me` | `INCUBATING` | `text-emerald-400 hover:text-emerald-300` | Autonomous Peer-to-Peer Mesh & Gossip Federation |
 
 ### 2.3 Drawer State JavaScript
 All Layer 0 templates embed the standard drawer controllers:

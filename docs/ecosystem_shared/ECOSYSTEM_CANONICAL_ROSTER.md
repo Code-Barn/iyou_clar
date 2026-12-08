@@ -26,31 +26,31 @@ Protocol order, all 28 registered satellites:
 | # | Slug | App Name | URL | Ring / Axis | Status | Color | Canonical Tagline (descriptor) | Canonical Mission (mission) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | idp | iyou_idp | https://iyou.me | gate | ACTIVE | purple | IDENTITY PROVIDER | Root Identity Provider & Sovereign Authentication |
-| 2 | wun | iyou_wun | https://wun.iyou.me | nucleus | ACTIVE | violet | SOCIAL HUB | Social Hub & Sovereign Profile Space |
-| 3 | chat | iyou_chat | https://chat.iyou.me | nucleus | ACTIVE | blue | MESSENGER HUB | Sovereign Messenger Hub, MAM Archive & Standalone Dock |
-| 4 | meet | iyou_meet | https://meet.iyou.me | nucleus | ACTIVE | emerald | VIDEO & RENDEZVOUS | Sovereign Video Conferencing & Physical Meetup Orchestration |
-| 5 | poly | iyou_poly | https://poly.iyou.me | ring1 | ACTIVE | purple | CONSENSUS ENGINE | Stateless Consensus Engine & Governance Ledger |
-| 6 | name | iyou_name | https://name.iyou.me | ring1 | ACTIVE | teal | GENEALOGY REGISTRY | Kinship Graph & Lineage Provenance Ledger |
-| 7 | hive | iyou_hive | https://hive.iyou.me | ring1 | BETA | orange | LEGAL VAULT | Communal Vaults & Legal Proofs |
-| 8 | show | iyou_show | https://show.iyou.me | ring2 (N) | ACTIVE | rose | VIDEO INDEX | Zero-Custody Video Channel Indexer & Multi-Source Player |
-| 9 | hear | iyou_hear | https://hear.iyou.me | ring2 (E) | ACTIVE | amber | AUDIO & V4V | Sovereign Audio, Podcast & Value-for-Value Stream Router |
-| 10 | clar | iyou_clar | https://clar.iyou.me | ring2 (S) | ACTIVE | emerald | DIRECTORY LEDGER | Curated Ledger of Authority & Ranking |
-| 11 | muse | iyou_muse | https://muse.iyou.me | ring2 (W) | ACTIVE | indigo | EXHIBITION | Attribution-First Public Exhibition Gallery |
-| 12 | ride | iyou_ride | https://ride.iyou.me | ring3 | DEV_WIP | lime | TRANSIT AUCTION | Sovereign Transport & Auction Dispatch |
-| 13 | dctech | iyou_dctech | https://dctech.iyou.me | ring3 | DEV_WIP | indigo | CORPORATE SITE | Corporate Portal & Security Hardening |
-| 14 | safe | iyou_safe | https://safe.iyou.me | ring3 | DEV_WIP | rose | CRISIS TRIAGE | Key Escrow & Emergency Recovery |
-| 15 | talk | iyou_talk | https://talk.iyou.me | ring3 | INCUBATING | cyan | PEER SUPPORT | P2P Encrypted Comms & Peer Support |
-| 16 | play | iyou_play | https://play.iyou.me | ring3 | INCUBATING | amber | ATHLETICS MASTER | Athletics Master & Sovereign Events |
-| 17 | blog | iyou_blog | https://blog.iyou.me | ring3 | INCUBATING | sky | SOVEREIGN PUBLISHING | Censorship-Resistant Sovereign Publishing |
-| 18 | help | iyou_help | https://help.iyou.me | ring3 | INCUBATING | red | HELP & SUPPORT | Help, Documentation & User Guidance |
-| 19 | draw | iyou_draw | https://draw.iyou.me | ring3 | BETA | fuchsia | CANVAS | Visual Creation Studio |
-| 20 | life | iyou_life | https://life.iyou.me | ring3 | DEV_WIP | sky | LEGACY ARCHIVE | Memorial & Sovereign Legacy Archive |
-| 21 | walk | iyou_walk | https://walk.iyou.me | ring3 | INCUBATING | green | PEDESTRIAN MESH | Pedestrian Navigation & Sovereign Mesh |
-| 22 | stay | iyou_stay | https://stay.iyou.me | ring3 | DEV_WIP | yellow | HOSPITALITY | Hospitality & Sovereign Spaces |
-| 23 | dev | iyou_dev | https://dev.iyou.me | ring3 | INCUBATING | zinc | DEVELOPER PORTAL | Mesh Operations & Developer Portal |
-| 24 | spot | iyou_spot | https://spot.iyou.me | ring3 | DEV_WIP | pink | LOCAL DISCOVERY | Local Geolocation & Community Discovery |
-| 25 | baba | iyou_baba | https://baba.iyou.me | ring3 | INCUBATING | blue | STICKER VAULT | Sovereign Sticker Vault & Curation Foundry |
-| 26 | link | iyou_link | https://link.iyou.me | core | ACTIVE | violet | LINK DECK | Sovereign Link Deck, Profile Projection & Universal Routing |
+| 2 | link | iyou_link | https://link.iyou.me | core | ACTIVE | violet | LINK DECK | Sovereign Link Deck, Profile Projection & Universal Routing |
+| 3 | wun | iyou_wun | https://wun.iyou.me | nucleus | ACTIVE | violet | SOCIAL HUB | Social Hub & Sovereign Profile Space |
+| 4 | chat | iyou_chat | https://chat.iyou.me | nucleus | ACTIVE | blue | MESSENGER HUB | Sovereign Messenger Hub, MAM Archive & Standalone Dock |
+| 5 | meet | iyou_meet | https://meet.iyou.me | nucleus | ACTIVE | emerald | VIDEO & RENDEZVOUS | Sovereign Video Conferencing & Physical Meetup Orchestration |
+| 6 | poly | iyou_poly | https://poly.iyou.me | ring1 | ACTIVE | purple | CONSENSUS ENGINE | Stateless Consensus Engine & Governance Ledger |
+| 7 | name | iyou_name | https://name.iyou.me | ring1 | ACTIVE | teal | GENEALOGY REGISTRY | Kinship Graph & Lineage Provenance Ledger |
+| 8 | hive | iyou_hive | https://hive.iyou.me | ring1 | BETA | orange | LEGAL VAULT | Communal Vaults & Legal Proofs |
+| 9 | show | iyou_show | https://show.iyou.me | ring2 (N) | ACTIVE | rose | VIDEO INDEX | Zero-Custody Video Channel Indexer & Multi-Source Player |
+| 10 | hear | iyou_hear | https://hear.iyou.me | ring2 (E) | ACTIVE | amber | AUDIO & V4V | Sovereign Audio, Podcast & Value-for-Value Stream Router |
+| 11 | clar | iyou_clar | https://clar.iyou.me | ring2 (S) | ACTIVE | emerald | DIRECTORY LEDGER | Curated Ledger of Authority & Ranking |
+| 12 | muse | iyou_muse | https://muse.iyou.me | ring2 (W) | ACTIVE | indigo | EXHIBITION | Attribution-First Public Exhibition Gallery |
+| 13 | ride | iyou_ride | https://ride.iyou.me | ring3 | DEV_WIP | lime | TRANSIT AUCTION | Sovereign Transport & Auction Dispatch |
+| 14 | dctech | iyou_dctech | https://dctech.iyou.me | ring3 | DEV_WIP | indigo | CORPORATE SITE | Corporate Portal & Security Hardening |
+| 15 | safe | iyou_safe | https://safe.iyou.me | ring3 | DEV_WIP | rose | CRISIS TRIAGE | Key Escrow & Emergency Recovery |
+| 16 | talk | iyou_talk | https://talk.iyou.me | ring3 | INCUBATING | cyan | PEER SUPPORT | P2P Encrypted Comms & Peer Support |
+| 17 | play | iyou_play | https://play.iyou.me | ring3 | INCUBATING | amber | ATHLETICS MASTER | Athletics Master & Sovereign Events |
+| 18 | blog | iyou_blog | https://blog.iyou.me | ring3 | INCUBATING | sky | SOVEREIGN PUBLISHING | Censorship-Resistant Sovereign Publishing |
+| 19 | help | iyou_help | https://help.iyou.me | ring3 | INCUBATING | red | HELP & SUPPORT | Help, Documentation & User Guidance |
+| 20 | draw | iyou_draw | https://draw.iyou.me | ring3 | BETA | fuchsia | CANVAS | Visual Creation Studio |
+| 21 | life | iyou_life | https://life.iyou.me | ring3 | DEV_WIP | sky | LEGACY ARCHIVE | Memorial & Sovereign Legacy Archive |
+| 22 | walk | iyou_walk | https://walk.iyou.me | ring3 | INCUBATING | green | PEDESTRIAN MESH | Pedestrian Navigation & Sovereign Mesh |
+| 23 | stay | iyou_stay | https://stay.iyou.me | ring3 | DEV_WIP | yellow | HOSPITALITY | Hospitality & Sovereign Spaces |
+| 24 | dev | iyou_dev | https://dev.iyou.me | ring3 | INCUBATING | zinc | DEVELOPER PORTAL | Mesh Operations & Developer Portal |
+| 25 | spot | iyou_spot | https://spot.iyou.me | ring3 | DEV_WIP | pink | LOCAL DISCOVERY | Local Geolocation & Community Discovery |
+| 26 | baba | iyou_baba | https://baba.iyou.me | ring3 | INCUBATING | blue | STICKER VAULT | Sovereign Sticker Vault & Curation Foundry |
 | 27 | dine | iyou_dine | https://dine.iyou.me | ring3 | INCUBATING | amber | RESTAURANT OS | Sovereign Restaurant Operating System, 0% Take-Rate Settlement & Line-to-Floor Telemetry |
 | 28 | peer | iyou_peer | https://peer.iyou.me | ring3 | INCUBATING | emerald | P2P MESH | Autonomous Peer-to-Peer Mesh & Gossip Federation |
 
