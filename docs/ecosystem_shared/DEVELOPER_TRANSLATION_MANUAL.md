@@ -110,14 +110,18 @@ To prevent unsightly white-screen flashes when dark mode users navigate pages, a
 </script>
 ```
 
-#### 2.2.1 RFC-006 Reactive DOM Hydration Contract
-When `iyou_home` broadcasts `profile_sync` frames across Port 9001 (or upon satellite bridge client connection), every open satellite tab updates its displayed `@handle` and avatar without requiring a page reload or custom per-repo JavaScript.
+#### 2.2.1 RFC-006 & RFC-007 Reactive DOM Hydration & Identity Context Contract
+When `iyou_home` broadcasts `profile_sync` frames across Port 9001 (or upon satellite bridge client connection), every open satellite tab updates its displayed `@handle`, NIP-05, Root DID, persona level, public profile link, Nostr `npub`, and avatar without requiring a page reload or custom per-repo JavaScript (see canonical [`RFC-007-unified-identity-enclave-and-trust-lens.md`](specs/RFC-007-unified-identity-enclave-and-trust-lens.md)).
 
-- **Canonical Element Classes:**
-  - **Handle Element:** `class="mesh-user-handle ..."` — populates with `@` + normalized handle text.
+- **Canonical Context Processor (`identity_context.py`):** Satellites register `omni_identity_context` from `docs/ecosystem_shared/identity_context.py` in `TEMPLATES[0]["OPTIONS"]["context_processors"]` to populate `user_did`, `current_session_did`, `account_tier`, `is_custodial`, `active_persona_level`, `user_handle`, `user_nip05`, `user_display_name`, `user_avatar_url`, `nostr_pubkey_hex` (strictly Secp256k1 — never derived from Ed25519 `did:key`), `user_npub` (via pure-Python `hex_to_npub()`), `user_display_label`, `enclave_profile_slug`, and extensible `enclave_protocol_identifiers`.
+- **Canonical Element Classes & IDs:**
+  - **Handle Elements:** `class="mesh-user-handle ..."` and `#persona-identity-handle` — populates with `@` + normalized handle text (unhiding `#persona-identity-handle`).
+  - **NIP-05 Element:** `#persona-identity-nip05` — populates with DNS-safe `nip05` and unhides.
   - **Avatar Element:** `class="mesh-user-avatar ..."` — sets `src` to `avatar_url` and un-hides the image (`classList.remove("hidden")`).
+  - **Root DID, Profile Link & Extensible Protocol Rows:** `#persona-identity-did`, `#active-persona-level` (sovereign sessions), `#persona-public-profile-link` (URL-safe `handle || did` preserving geographic subdomain), and `#persona-protocol-identifiers` (`[data-enclave-protocol="xmpp"|"nostr"|...]`).
+- **Canonical Bridge & Trust Lens Scripts:** Satellites vendor `bridge_client.js` (dispatches both `meshProfileSync` and `persona:changed`, single-flight batched `resolvePeerAliases` `<= 256` keys) and `trust_lens.js` (strictly in-memory `Map` cache, `Inner Circle · 0` / `Trusted Alliance · 0.5` / `Peer · 1` badges, `trustLensUpdated` event) from `docs/ecosystem_shared/`.
 - **Client Reactive Listener:**
-  All canonical header templates (`_standard_header.html` and `_persona_enclave.html`) embed the following listener:
+  Canonical header and enclave partials (`_standard_header.html` and `_persona_enclave.html`) bind `meshProfileSync` once (upgraded via `window.__meshProfileSyncV7Bound` in `_persona_enclave.html`):
   ```javascript
   if (!window.__meshProfileSyncBound) {
     window.__meshProfileSyncBound = true;

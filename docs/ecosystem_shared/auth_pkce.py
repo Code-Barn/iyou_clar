@@ -64,12 +64,13 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import os
 import re
 import secrets
 import time
 from base64 import urlsafe_b64encode
 from typing import Any
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 
 import requests
 from django.conf import settings
@@ -325,6 +326,104 @@ def derive_canonical_jid(identifier: str, domain: str | None = None) -> str:
         raise InvalidIdentifierError(f"invalid JID domain: {domain!r}")
     localpart = normalize_jid_localpart(identifier)
     return f"{localpart}@{domain}"
+
+
+# ---------------------------------------------------------------------------
+# Fail-Open iyou_link Session Profile Hydration (RFC-007 §4.1)
+# ---------------------------------------------------------------------------
+
+def _normalize_nostr_pubkey_hex(value: Any) -> str:
+    """Return a validated 64-char lowercase Secp256k1 x-only hex string, or ''."""
+    if not isinstance(value, str):
+        return ""
+    candidate = value.strip().lower()
+    return candidate if _HEX64_RE.match(candidate) else ""
+
+
+def _parse_derivation_level(value: Any, *, default: int | None = None) -> int | None:
+    """Parse an integer derivation level, rejecting booleans and non-positive values."""
+    if isinstance(value, bool) or value is None:
+        return default
+    try:
+        parsed = int(value)
+    except (ValueError, TypeError):
+        return default
+    return parsed if parsed >= 1 else default
+
+
+def _hydrate_session_profile_from_link(request: Any, user_did: str) -> bool:
+    """Fail-open HTTP hydration of profile metadata from iyou_link ``by-did``.
+
+    Queries ``GET {IYOU_LINK_BASE_URL}/api/deck/by-did/<did>/`` with a 1.5s
+    timeout. On HTTP 200 JSON, writes normalized handle/NIP-05/display/avatar/
+    persona_level/nostr_pubkey_hex and ``identity_hydrated_at`` into
+    ``request.session``. Never blocks or fails login on 404, timeout, or error.
+    """
+    if not user_did or not isinstance(user_did, str):
+        return False
+    clean_did = user_did.strip()
+    if not clean_did:
+        return False
+    if request is None or not hasattr(request, "session"):
+        return False
+    if not getattr(settings, "IYOU_LINK_BY_DID_ENABLED", True):
+        return False
+
+    base_url = getattr(
+        settings,
+        "IYOU_LINK_BASE_URL",
+        os.getenv("IYOU_LINK_BASE_URL", "https://link.iyou.me"),
+    )
+    if not base_url:
+        return False
+    url = f"{str(base_url).rstrip('/')}/api/deck/by-did/{quote(clean_did, safe=':')}/"
+
+    try:
+        response = requests.get(
+            url,
+            headers={"Accept": "application/json"},
+            timeout=1.5,
+        )
+        if getattr(response, "status_code", None) != 200:
+            return False
+        data = response.json()
+        if not isinstance(data, dict):
+            return False
+    except Exception as exc:
+        logger.debug("iyou_link by-did hydration skipped for %s: %s", clean_did, exc)
+        return False
+
+    session = request.session
+
+    raw_handle = data.get("handle")
+    if isinstance(raw_handle, str) and raw_handle.strip():
+        session["user_handle"] = raw_handle.strip().lstrip("@").lower()
+
+    raw_nip05 = data.get("nip05")
+    if isinstance(raw_nip05, str) and raw_nip05.strip():
+        session["user_nip05"] = raw_nip05.strip()
+
+    raw_display_name = data.get("display_name")
+    if isinstance(raw_display_name, str) and raw_display_name.strip():
+        session["user_display_name"] = raw_display_name.strip()
+
+    raw_avatar_url = data.get("avatar_url")
+    if isinstance(raw_avatar_url, str) and raw_avatar_url.strip():
+        session["user_avatar_url"] = raw_avatar_url.strip()
+
+    if not session.get("active_persona_level"):
+        persona_level = _parse_derivation_level(data.get("persona_level"))
+        if persona_level is not None:
+            session["active_persona_level"] = persona_level
+
+    if not session.get("nostr_pubkey_hex"):
+        pubkey_hex = _normalize_nostr_pubkey_hex(data.get("nostr_pubkey_hex"))
+        if pubkey_hex:
+            session["nostr_pubkey_hex"] = pubkey_hex
+
+    session["identity_hydrated_at"] = int(time.time())
+    session.modified = True
+    return True
 
 
 # ---------------------------------------------------------------------------
@@ -630,7 +729,7 @@ class PKCEOIDCOfflineFallbackView(View):
     """Canonical zero-extra-dependency SEC-004 offline enclave fallback endpoint.
 
     When iyou_idp (https://iyou.me) is unreachable, establishes an ephemeral
-    Level 2 sovereign session (<= 300s TTL) by directly verifying an Ed25519 W3C
+    Tier 2/3 sovereign session (<= 300s TTL) by directly verifying an Ed25519 W3C
     Verifiable Presentation (VP) assertion signed by the user's local iyou_home
     desktop enclave bridge (127.0.0.1:9001).
 
@@ -874,6 +973,15 @@ class PKCEOIDCOfflineFallbackView(View):
         if hasattr(request, "session"):
             request.session["auth_method"] = "did:offline_enclave"
             request.session["account_tier"] = "sovereign"
+            request.session["user_did"] = holder
+            request.session["custodial_did"] = holder
+            request.session["did_method"] = "key"
+            request.session["derivation_level"] = _parse_derivation_level(
+                vp.get("derivation_level"), default=1
+            )
+            nostr_pk = _normalize_nostr_pubkey_hex(vp.get("nostr_pubkey_hex"))
+            if nostr_pk:
+                request.session["nostr_pubkey_hex"] = nostr_pk
             request.session["offline_session_expires_at"] = expires_at
             request.session["expires_at"] = expires_at
             request.session["is_sovereign"] = True
@@ -883,6 +991,8 @@ class PKCEOIDCOfflineFallbackView(View):
             for skey in list(request.session.keys()):
                 if skey.startswith("dep.") or skey.startswith("dep_") or skey == "dependent_claims":
                     request.session.pop(skey, None)
+
+            _hydrate_session_profile_from_link(request, holder)
 
             if hasattr(request.session, "save"):
                 request.session.save()
@@ -1109,23 +1219,36 @@ class PKCEAuthenticationBackend(ModelBackend):
     # ------------------------------------------------------------------
 
     def _sync_session_identity_meta(self, claims: dict) -> None:
-        """Synchronize account_tier, custodial_did, and did_method into the
+        """Synchronize canonical identity metadata (RFC-007 §4.1) into the
         active Django session for Tier 1 Managed (did:web) and Sovereign
-        (did:key) identities.
+        (did:key) identities, followed by fail-open iyou_link hydration.
         """
         if not claims or not isinstance(claims, dict):
             return
-        sub = claims.get("sub", "")
+        sub = str(claims.get("sub", "")).strip()
         tier = claims.get("account_tier") or (
-            "managed_free" if str(sub).startswith("did:web:") else "sovereign"
+            "managed_free" if sub.startswith("did:web:") else "sovereign"
         )
+        default_level = 1 if tier == "sovereign" else None
+        derivation_level = _parse_derivation_level(
+            claims.get("derivation_level"), default=default_level
+        )
+        nostr_pubkey_hex = _normalize_nostr_pubkey_hex(claims.get("nostr_pubkey_hex"))
+
         request = getattr(self, "request", None)
         if request is not None and hasattr(request, "session"):
-            request.session["account_tier"] = tier
+            request.session["user_did"] = sub
             request.session["custodial_did"] = sub
+            request.session["account_tier"] = tier
             request.session["did_method"] = claims.get("did_method") or (
-                "web" if str(sub).startswith("did:web:") else "key"
+                "web" if sub.startswith("did:web:") else "key"
             )
+            request.session["derivation_level"] = derivation_level
+            if derivation_level is not None and not request.session.get("active_persona_level"):
+                request.session["active_persona_level"] = derivation_level
+            if nostr_pubkey_hex:
+                request.session["nostr_pubkey_hex"] = nostr_pubkey_hex
+            _hydrate_session_profile_from_link(request, sub)
 
     # ------------------------------------------------------------------
     # Back-channel HTTP helpers
@@ -1373,17 +1496,30 @@ class IYouOIDCAuthenticationBackend(OIDCAuthenticationBackend):
     def _sync_session_identity_meta(self, claims: dict) -> None:
         if not claims or not isinstance(claims, dict):
             return
-        sub = claims.get("sub", "")
+        sub = str(claims.get("sub", "")).strip()
         tier = claims.get("account_tier") or (
-            "managed_free" if str(sub).startswith("did:web:") else "sovereign"
+            "managed_free" if sub.startswith("did:web:") else "sovereign"
         )
+        default_level = 1 if tier == "sovereign" else None
+        derivation_level = _parse_derivation_level(
+            claims.get("derivation_level"), default=default_level
+        )
+        nostr_pubkey_hex = _normalize_nostr_pubkey_hex(claims.get("nostr_pubkey_hex"))
+
         request = getattr(self, "request", None)
         if request is not None and hasattr(request, "session"):
-            request.session["account_tier"] = tier
+            request.session["user_did"] = sub
             request.session["custodial_did"] = sub
+            request.session["account_tier"] = tier
             request.session["did_method"] = claims.get("did_method") or (
-                "web" if str(sub).startswith("did:web:") else "key"
+                "web" if sub.startswith("did:web:") else "key"
             )
+            request.session["derivation_level"] = derivation_level
+            if derivation_level is not None and not request.session.get("active_persona_level"):
+                request.session["active_persona_level"] = derivation_level
+            if nostr_pubkey_hex:
+                request.session["nostr_pubkey_hex"] = nostr_pubkey_hex
+            _hydrate_session_profile_from_link(request, sub)
 
     def jid_from_claims(self, claims: dict) -> str:
         sub = (claims or {}).get("sub")

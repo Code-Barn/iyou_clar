@@ -4,7 +4,7 @@
 **Title:** Universal Profile Metadata for the Omni-Social Federation
 **Author:** iyou_home engineering (fed. protocol: `omni_social`)
 **Target Release:** `v0.2.13+`
-**Status:** Implemented (`iyou_home v0.2.13`) — Living Specification (Reconciled v1.3.0)
+**Status:** Implemented (`iyou_home v0.2.13`) — Living Specification (Reconciled v1.4.0)
 **License Header:** GPL-3.0-or-later — Copyright (C) 2026 David Byers dba Byers Brands
 
 ---
@@ -723,9 +723,35 @@ relaxing the Level 0 air-gap invariant (see `SOVEREIGN_ENCLAVE_CORE_SPEC.md`
 
 ---
 
-## 10. Acceptance Criteria & Test Matrix
+## 10. Handle Verification, Anti-Squatting & Reclamation Policy (v1.4.0)
 
-### 10.1 Acceptance Criteria
+Because `iyou_link` serves as the federation's global `@handle` uniqueness and `[N]` collision registrar while identities remain anchored permanently to sovereign DIDs (`did:key:` / `did:web:`), handle governance follows three normative principles that preserve sovereignty, resist squatting, and uphold `RFC-007 §2.3` (L1/L2 public indistinguishability).
+
+### 10.1 No Third-Party Corporate Handle Verification
+
+- **Prohibition on third-party global verification:** The registrar (`iyou_link`) **MUST NOT** mint global "verified handle" status based solely on matching usernames on third-party corporate social networks (e.g., Pinterest, X, Reddit). Outsourcing handle authority to external platforms introduces corporate dependency, breaks under external API/policy changes, and creates cross-platform impersonation vectors when unrelated people share the same username across different networks.
+- **Per-link Proof-of-Authority (POA) + Trust Lens:** Instead of global corporate verification badges, authenticity is established through two sovereign layers:
+  1. **Per-link Proof-of-Authority (POA) on `iyou_link`:** Individual links and claims on a Link Deck are verified independently via verified OIDC email claims (`LinkedEmail` / `EmailOwnershipCredential`), personal domain `rel="me"` reciprocity, and per-account social bio challenge proofs.
+  2. **Interpersonal certainty via Trust Lens (`RFC-007 §7`):** Human-chosen local petnames and signed pairwise Selective Disclosure Cards (`Inner Circle · 0` and `Trusted Alliance · 0.5`) give users cryptographic certainty about who they are interacting with—regardless of `@handle` collisions or external platforms.
+
+### 10.2 Unlinkable Anti-Squatting Controls (Future / Post-Beta)
+
+- **Never gate bare `@handles` to `L1` only:** Restricting bare `@handles` exclusively to `L1 Primary` personas is strictly prohibited. Doing so would violate `RFC-007 §2.3` (leaking `L1` vs. `L2` status publicly to every directory consumer) and fails to deter Sybil attacks because an adversary can generate unbounded fresh root seeds (each with its own `L1` key).
+- **Staged claim-layer defenses preserving L1/L2 unlinkability:** Anti-squatting controls operate purely at the handle-claim layer without linking personas to a single root identity:
+  1. **Beta:** Stateless Airlock gate controlling federation entry.
+  2. **Public Launch:** Lightweight client-side Proof-of-Work (PoW) challenge per bare `@handle` claim to throttle automated bulk registration, paired with **90-day dormancy recycling**—completely empty, inactive bare `@handles` slide non-destructively to the next available `[N]` slot (e.g., `@handle` → `@handle[1]`) while preserving the holder's DID and deck.
+  3. **Scale North Star:** Cryptographic **blind-signature claim tickets** issued by `iyou_idp`, enforcing a fixed per-human bare-handle claim budget while mathematically preventing `iyou_idp` and `iyou_link` from linking which human claimed which `@handle`.
+
+### 10.3 Non-Destructive `[N]` Slot-Swap Reclamation (Steward / `iyou_poly` Governance)
+
+- **Atomic slot-swap resolution (`@handle` ↔ `@handle[1]`):** Because identities are anchored permanently to DIDs and handles natively support `[N]` collision discriminators (`§6.1`), legitimate handle disputes (e.g., long-standing personal handles, impersonation of public figures, or bad-faith squatting) resolve via a **non-destructive atomic slot swap** (e.g., reassigning the squatted bare `@handle` to `@handle[1]` and granting `@handle` to the prevailing claimant). The prior claimant's DID, posts, cryptographic signatures, and social graph remain intact without account deletion or censorship.
+- **Governance arbitration path:** Reclamation arbitration transitions progressively from **Genesis Steward** adjudication during early beta to delegated **Steward Web of Trust** quorum review and formal **`iyou_poly`** governance dockets. Handle reclamation **MUST NEVER** be routed through `iyou_safe`, which remains strictly scoped to public safety and distress beacons.
+
+---
+
+## 11. Acceptance Criteria & Test Matrix
+
+### 11.1 Acceptance Criteria
 
 - **AC-1 (Air-gap rejection):** `SET_PROFILE_METADATA` targeting
   `profile_id = "anchor"` (or any `level == 0` / `derivation_index == 0` /
@@ -791,8 +817,15 @@ relaxing the Level 0 air-gap invariant (see `SOVEREIGN_ENCLAVE_CORE_SPEC.md`
   `claim_signature`, `created_at`; `actions = None`), and runtime Postgres
   roles hold only `SELECT, INSERT, UPDATE, DELETE` (no `DROP`, `TRUNCATE`,
   `ALTER`, or superuser privileges).
+- **AC-17 (Sovereign handle governance & L1/L2 parity):** `iyou_link` never
+  mints global verified-handle status from third-party corporate usernames
+  (relying on per-link POA + Trust Lens), permits both `L1` and `L2` DIDs to
+  claim bare `@handles` without leaking `L1`/`L2` status (`RFC-007 §2.3`), and
+  executes any governed handle reclamation non-destructively via atomic `[N]`
+  slot swap (`@handle` ↔ `@handle[1]`) under Steward / `iyou_poly` governance
+  (never `iyou_safe`).
 
-### 10.2 Test Matrix
+### 11.2 Test Matrix
 
 | # | Test | Scenario | Expected Result | Gate |
 |---|---|---|---|---|
@@ -815,7 +848,7 @@ relaxing the Level 0 air-gap invariant (see `SOVEREIGN_ENCLAVE_CORE_SPEC.md`
 
 ---
 
-## 11. Open Questions
+## 12. Open Questions
 
 1. **Multi-device conflict.** Two devices mutate the same profile metadata in
    the same second; last-writer-wins is the default. Should the enclave emit an
@@ -835,7 +868,7 @@ relaxing the Level 0 air-gap invariant (see `SOVEREIGN_ENCLAVE_CORE_SPEC.md`
 
 ---
 
-## 12. Document History
+## 13. Document History
 
 - **2026-09-18 (v1.0.0):** Initial RFC. Enclave-authority model for universal
   profile metadata (handle, display name, avatar, banner, bio, NIP-05);
@@ -860,3 +893,10 @@ relaxing the Level 0 air-gap invariant (see `SOVEREIGN_ENCLAVE_CORE_SPEC.md`
   JSON), fail-closed signature verification and local handle overwrite guard in
   `iyou_home`'s `reconcile_handles_with_registrar`, and `SovereignModelAdmin` /
   least-privilege DML-only Postgres role hardening (§6.6, AC-14–AC-16).
+- **2026-12-07 (v1.4.0):** Codified **§10 Handle Verification, Anti-Squatting &
+  Reclamation Policy** (no third-party corporate handle verification; per-link
+  POA + Trust Lens; unlinkable staged anti-squatting preserving `RFC-007 §2.3`
+  L1/L2 indistinguishability via Airlock → PoW + 90-day dormancy recycling →
+  blind-signature `iyou_idp` claim tickets; non-destructive `[N]` atomic
+  slot-swap reclamation under Steward / `iyou_poly` governance, never
+  `iyou_safe`; AC-17).

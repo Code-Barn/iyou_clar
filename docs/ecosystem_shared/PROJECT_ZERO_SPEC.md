@@ -98,6 +98,7 @@ Derivation Index #0     Derivation Index #1        Derivation Index #2+
 
 - Disposable, topic-specific personas for isolating interactions without linking to Level 1 or Level 0.
 - Created via `add_profile`, deleted via `remove_profile`. Deleting the active custom persona resets the active pointer to `"primary"`.
+- **Public Indistinguishability (`RFC-007 §2.3`):** Externally (across relays, public directories such as `GET /api/deck/by-did/<did>/`, Nostr Kind `30078` snapshots, and unauthenticated peers), `L1 Primary` and `L2 Alias` personas MUST be publicly indistinguishable and carry equal first-class standing to authenticate independently, claim bare `@handles`, and publish full profiles/Link Decks. Only `L3 Accredited Role` and `L4 Commerce` emit public role markers (`public_role`); `L1` vs. `L2` distinction exists solely inside the holder's private enclave / authenticated session UI and pairwise Selective Disclosure Cards (`Inner Circle · 0` / `Trusted Alliance · 0.5`).
 
 ### 3.3 Invariants
 
@@ -105,6 +106,7 @@ Derivation Index #0     Derivation Index #1        Derivation Index #2+
 |:---|:---|
 | Structural deletion guard | `remove_profile` MUST reject any target where `is_system_reserved == true \|\| derivation_index == 0 \|\| level == 0` |
 | Active-pointer fallback | Deleting the active custom persona MUST reset the active profile pointer to Level 1 `"primary"` |
+| L1/L2 public indistinguishability | `L1 Primary` and `L2 Alias` MUST be publicly indistinguishable to relays, public directories (`persona_level: null`), and unauthenticated peers (`RFC-007 §2.3`); only `L3`/`L4` carry `public_role` markers |
 | Atomic staging | All store writes (`vault.json`, `contacts.json`, `preferences.json`, `auto_start.json`) MUST write to a `.tmp` file, `sync_all()`, then atomically rename |
 | Corrupt-file auto-quarantine | A store file that fails to parse MUST NOT be silently overwritten; it is renamed `{filename}.corrupt_{timestamp}.bak` (up to 5 newest retained) and an explicit error is surfaced |
 | Key containment | Frontends and bridge clients receive only `did:key:` strings and `nostr_pubkey_hex` values — never seeds or signing keys |
