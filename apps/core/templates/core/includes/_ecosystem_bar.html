@@ -45,6 +45,16 @@
   #iyou-map-svg .map-node-label-incubating {
     fill: #94a3b8;
   }
+  #iyou-map-svg .map-zodiac-medallion {
+    fill: rgba(15, 23, 42, 0.72);
+    stroke: rgba(148, 163, 184, 0.22);
+  }
+  #iyou-map-svg .map-zodiac-glyph {
+    color: rgba(148, 163, 184, 0.42);
+  }
+  #iyou-map-svg .map-zodiac-tick {
+    stroke: rgba(148, 163, 184, 0.20);
+  }
   .dark #iyou-map-svg .map-guide-ring,
   .dark #iyou-map-svg .map-cardinal-spoke {
     stroke: rgba(100, 116, 139, 0.24);
@@ -73,6 +83,16 @@
   }
   .dark #iyou-map-svg .map-node-label-incubating {
     fill: #475569;
+  }
+  .dark #iyou-map-svg .map-zodiac-medallion {
+    fill: rgba(248, 250, 252, 0.88);
+    stroke: rgba(100, 116, 139, 0.26);
+  }
+  .dark #iyou-map-svg .map-zodiac-glyph {
+    color: rgba(71, 85, 105, 0.48);
+  }
+  .dark #iyou-map-svg .map-zodiac-tick {
+    stroke: rgba(100, 116, 139, 0.28);
   }
 </style>
 <!-- Layer 0: Sovereign Ecosystem Bar (High-Contrast Inversion, id="layer-0-ecosystem-bar") -->
@@ -788,13 +808,99 @@
     });
     svgHtml += `</g>`;
 
-    // Ring Captions along open 240° ray (midway between wun 210° and poly 270°) with tangent rotation -30°
+    // Subtle 12-Sign Zodiac Backdrop Wheel on Cardinal Creativity Orbit (R_cardinal = 195)
+    // Pure geometric 24x24 SVG paths (no Unicode zodiac characters) in astronomical counter-clockwise order.
+    const ZODIAC_PATHS = {
+      aries: 'M12 20V10C12 6.5 9.8 4.5 7.5 4.5C5.2 4.5 4 6.2 4 8M12 10C12 6.5 14.2 4.5 16.5 4.5C18.8 4.5 20 6.2 20 8',
+      taurus: 'M6 4.5C6 7.5 8.5 9.5 12 9.5C15.5 9.5 18 7.5 18 4.5M12 9.5A5 5 0 1 0 12 19.5A5 5 0 1 0 12 9.5',
+      gemini: 'M5 5.5C8.5 7 15.5 7 19 5.5M5 18.5C8.5 17 15.5 17 19 18.5M9 6.5V17.5M15 6.5V17.5',
+      cancer: 'M7.5 6.5A2.5 2.5 0 1 0 7.5 11.5A2.5 2.5 0 1 0 7.5 6.5M7.5 6.5C12.5 5 17.5 6.5 19.5 10.5M16.5 17.5A2.5 2.5 0 1 0 16.5 12.5A2.5 2.5 0 1 0 16.5 17.5M16.5 17.5C11.5 19 6.5 17.5 4.5 13.5',
+      leo: 'M7.5 12A2.5 2.5 0 1 0 7.5 17A2.5 2.5 0 1 0 7.5 12M9.2 12.6C8.5 7.5 11 5 14 5C17 5 18.5 7.5 17 11.5L15.2 15.8C14.5 17.5 15.5 19 17.2 19C18.3 19 19.2 18.3 19.5 17.2',
+      virgo: 'M4.5 6.5V16.5M4.5 9.5C4.5 7 6.5 6 8 6C9.5 6 10.5 7.2 10.5 9.5V16.5M10.5 9.5C10.5 7 12.5 6 14 6C15.5 6 16.5 7.2 16.5 9.5V15.5C16.5 17.5 17.8 19 19.5 19M16.5 9.5C18.5 8.5 20 10 19.5 12.5C19 15 16.5 17.5 13.5 19',
+      libra: 'M4.5 18H19.5M4.5 14H9.1A3.8 3.8 0 1 1 14.9 14H19.5',
+      scorpio: 'M4.5 6.5V16.5M4.5 9.5C4.5 7 6.5 6 8 6C9.5 6 10.5 7.2 10.5 9.5V16.5M10.5 9.5C10.5 7 12.5 6 14 6C15.5 6 16.5 7.2 16.5 9.5V16C16.5 17.8 18 18.2 19.8 16.4M17.5 16.2L19.8 16.4L19.6 18.7',
+      sagittarius: 'M5.5 18.5L18.5 5.5M12.5 5.5H18.5V11.5M7 12L12 17',
+      capricorn: 'M4.5 6.5L8.5 16L12 7C13 5.5 15 6 15 8.5V15.5C15 18 17 19 18.8 18C20.2 17.2 20.2 14.8 18.5 13.8C16.8 12.8 14.8 14.2 13.8 16.5C13 18.2 11.5 19.2 9.5 19.5',
+      aquarius: 'M4 9.5L7.2 6.8L10.4 9.5L13.6 6.8L16.8 9.5L20 6.8M4 16.5L7.2 13.8L10.4 16.5L13.6 13.8L16.8 16.5L20 13.8',
+      pisces: 'M6.5 5C9.8 8.5 9.8 15.5 6.5 19M17.5 5C14.2 8.5 14.2 15.5 17.5 19M5 12H19',
+    };
+    const ZODIAC_WHEEL = [
+      { id: 'aries', angle: 0, cardinal: true },
+      { id: 'taurus', angle: 330, cardinal: false },
+      { id: 'gemini', angle: 300, cardinal: false },
+      { id: 'cancer', angle: 270, cardinal: true },
+      { id: 'leo', angle: 240, cardinal: false },
+      { id: 'virgo', angle: 210, cardinal: false },
+      { id: 'libra', angle: 180, cardinal: true },
+      { id: 'scorpio', angle: 150, cardinal: false },
+      { id: 'sagittarius', angle: 120, cardinal: false },
+      { id: 'capricorn', angle: 90, cardinal: true },
+      { id: 'aquarius', angle: 60, cardinal: false },
+      { id: 'pisces', angle: 30, cardinal: false },
+    ];
+    svgHtml += `<g class="map-zodiac-wheel" pointer-events="none">`;
+    // 12 house-cusp radial degree ticks along R_cardinal (15° offset between stations)
+    for (let i = 0; i < 12; i++) {
+      const tickRad = ((15 + i * 30) * Math.PI) / 180;
+      const tx1 = Math.round((R_cardinal - 5) * Math.cos(tickRad) * 10) / 10;
+      const ty1 = Math.round((R_cardinal - 5) * Math.sin(tickRad) * 10) / 10;
+      const tx2 = Math.round((R_cardinal + 5) * Math.cos(tickRad) * 10) / 10;
+      const ty2 = Math.round((R_cardinal + 5) * Math.sin(tickRad) * 10) / 10;
+      svgHtml += `<line x1="${tx1}" y1="${ty1}" x2="${tx2}" y2="${ty2}" class="map-zodiac-tick" stroke-width="1"/>`;
+    }
+    ZODIAC_WHEEL.forEach(sign => {
+      const pathD = ZODIAC_PATHS[sign.id];
+      if (sign.cardinal) {
+        // Miniature outboard cardinal crest (r = 9, 10x10 glyph) at R_cardinal + 32 (227px),
+        // offset slightly on South 90° so it clears iyou_clar's bottom label cleanly.
+        const crestAngle = sign.angle === 90 ? 80 : sign.angle;
+        const rad = (crestAngle * Math.PI) / 180;
+        const crestOrbit = R_cardinal + 32;
+        const cx = Math.round(crestOrbit * Math.cos(rad) * 10) / 10;
+        const cy = Math.round(crestOrbit * Math.sin(rad) * 10) / 10;
+        svgHtml += `
+          <g data-zodiac-sign="${sign.id}">
+            <circle cx="${cx}" cy="${cy}" r="9" class="map-zodiac-medallion" stroke-width="0.9" stroke-dasharray="2 1.8"/>
+            <svg x="${Math.round((cx - 5) * 10) / 10}" y="${Math.round((cy - 5) * 10) / 10}" width="10" height="10" viewBox="0 0 24 24" class="map-zodiac-glyph">
+              <path d="${pathD}" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </g>
+        `;
+      } else {
+        const rad = (sign.angle * Math.PI) / 180;
+        const mx = Math.round(R_cardinal * Math.cos(rad) * 10) / 10;
+        const my = Math.round(R_cardinal * Math.sin(rad) * 10) / 10;
+        const inX1 = Math.round((R_cardinal - 17) * Math.cos(rad) * 10) / 10;
+        const inY1 = Math.round((R_cardinal - 17) * Math.sin(rad) * 10) / 10;
+        const inX2 = Math.round((R_cardinal - 13.5) * Math.cos(rad) * 10) / 10;
+        const inY2 = Math.round((R_cardinal - 13.5) * Math.sin(rad) * 10) / 10;
+        const outX1 = Math.round((R_cardinal + 13.5) * Math.cos(rad) * 10) / 10;
+        const outY1 = Math.round((R_cardinal + 13.5) * Math.sin(rad) * 10) / 10;
+        const outX2 = Math.round((R_cardinal + 17) * Math.cos(rad) * 10) / 10;
+        const outY2 = Math.round((R_cardinal + 17) * Math.sin(rad) * 10) / 10;
+        svgHtml += `
+          <g data-zodiac-sign="${sign.id}">
+            <line x1="${inX1}" y1="${inY1}" x2="${inX2}" y2="${inY2}" class="map-zodiac-tick" stroke-width="0.9"/>
+            <line x1="${outX1}" y1="${outY1}" x2="${outX2}" y2="${outY2}" class="map-zodiac-tick" stroke-width="0.9"/>
+            <circle cx="${mx}" cy="${my}" r="13" class="map-zodiac-medallion" stroke-width="1" stroke-dasharray="2.5 2"/>
+            <svg x="${Math.round((mx - 7) * 10) / 10}" y="${Math.round((my - 7) * 10) / 10}" width="14" height="14" viewBox="0 0 24 24" class="map-zodiac-glyph">
+              <path d="${pathD}" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </g>
+        `;
+      }
+    });
+    svgHtml += `</g>`;
+
+    // Ring Captions along open 240° ray (midway between wun 210° and poly 270°) with tangent rotation -30°.
+    // CARDINAL CREATIVITY sits inward at r = 168 to give generous clearance from the 240° Leo medallion.
     const cos240 = -0.5;
     const sin240 = -0.866025;
     const rInX = Math.round(R_inner * cos240 * 10) / 10;
     const rInY = Math.round(R_inner * sin240 * 10) / 10;
-    const rCardX = Math.round(R_cardinal * cos240 * 10) / 10;
-    const rCardY = Math.round(R_cardinal * sin240 * 10) / 10;
+    const R_cardinalCaption = 168;
+    const rCardX = Math.round(R_cardinalCaption * cos240 * 10) / 10;
+    const rCardY = Math.round(R_cardinalCaption * sin240 * 10) / 10;
     const r3X = Math.round(R3 * cos240 * 10) / 10;
     const r3Y = Math.round(R3 * sin240 * 10) / 10;
 
