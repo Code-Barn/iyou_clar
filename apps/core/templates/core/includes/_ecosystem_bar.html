@@ -892,23 +892,23 @@
     });
     svgHtml += `</g>`;
 
-    // Ring Captions along open 240° ray (midway between wun 210° and poly 270°) with tangent rotation -30°.
-    // CARDINAL CREATIVITY sits inward at r = 168 to give generous clearance from the 240° Leo medallion.
-    const cos240 = -0.5;
-    const sin240 = -0.866025;
-    const rInX = Math.round(R_inner * cos240 * 10) / 10;
-    const rInY = Math.round(R_inner * sin240 * 10) / 10;
-    const R_cardinalCaption = 168;
-    const rCardX = Math.round(R_cardinalCaption * cos240 * 10) / 10;
-    const rCardY = Math.round(R_cardinalCaption * sin240 * 10) / 10;
-    const r3X = Math.round(R3 * cos240 * 10) / 10;
-    const r3Y = Math.round(R3 * sin240 * 10) / 10;
-
-    svgHtml += `
-      <text x="${rInX}" y="${rInY}" transform="rotate(-30 ${rInX} ${rInY})" text-anchor="middle" dominant-baseline="central" class="map-ring-caption" font-family="monospace" font-size="7" font-weight="600" letter-spacing="1.4">CORE · COMMS &amp; SERVICES</text>
-      <text x="${rCardX}" y="${rCardY}" transform="rotate(-30 ${rCardX} ${rCardY})" text-anchor="middle" dominant-baseline="central" class="map-ring-caption" font-family="monospace" font-size="7.5" font-weight="600" letter-spacing="1.5">CARDINAL CREATIVITY</text>
-      <text x="${r3X}" y="${r3Y}" transform="rotate(-30 ${r3X} ${r3Y})" text-anchor="middle" dominant-baseline="central" class="map-ring-caption" font-family="monospace" font-size="7.5" font-weight="600" letter-spacing="1.5">FEDERATION MESH</text>
-    `;
+    // Orbital ring caption metadata preserved for a future ecosystem settings toggle.
+    // Disabled by default (SHOW_MAP_RING_CAPTIONS = false) to avoid colliding with
+    // the YOU ARE HERE beacon and the 12-sign zodiac backdrop wheel.
+    const SHOW_MAP_RING_CAPTIONS = false;
+    const MAP_RING_CAPTIONS = [
+      { id: 'inner', radius: R_inner, angle: 240, rotation: -30, fontSize: 7, letterSpacing: 1.4, label: 'CORE · COMMS &amp; SERVICES' },
+      { id: 'cardinal', radius: 168, angle: 240, rotation: -30, fontSize: 7.5, letterSpacing: 1.5, label: 'CARDINAL CREATIVITY' },
+      { id: 'outer', radius: R3, angle: 240, rotation: -30, fontSize: 7.5, letterSpacing: 1.5, label: 'FEDERATION MESH' },
+    ];
+    if (SHOW_MAP_RING_CAPTIONS || Boolean(window.IYOU_MAP_SHOW_RING_LABELS)) {
+      MAP_RING_CAPTIONS.forEach(cap => {
+        const rad = (cap.angle * Math.PI) / 180;
+        const cx = Math.round(cap.radius * Math.cos(rad) * 10) / 10;
+        const cy = Math.round(cap.radius * Math.sin(rad) * 10) / 10;
+        svgHtml += `<text x="${cx}" y="${cy}" transform="rotate(${cap.rotation} ${cx} ${cy})" text-anchor="middle" dominant-baseline="central" class="map-ring-caption" font-family="monospace" font-size="${cap.fontSize}" font-weight="600" letter-spacing="${cap.letterSpacing}">${cap.label}</text>`;
+      });
+    }
 
     function makeNodeMarkup(slug, x, y, rNode) {
       nodeCoords[slug] = { x, y, r: rNode };
