@@ -26,6 +26,10 @@ Requirements (config/settings.py):
     OIDC_OP_USER_ENDPOINT         = "http://iyou-idp.identity.svc.cluster.local/openid/userinfo/"
     OIDC_OP_JWKS_ENDPOINT         = "http://iyou-idp.identity.svc.cluster.local/openid/jwks/"
     OIDC_AUTHENTICATION_CALLBACK_URL = "oidc_authentication_callback"
+    IDP_BASE_PUBLIC_URL           = "https://iyou.me"
+    IDP_LOGOUT_RETURN_URL         = "/"
+    SSO_SILENT_ENABLED            = True
+    OFFLINE_AUTH_FALLBACK_ENABLED = True
     LOGIN_URL                     = "/oidc/authenticate/"
     LOGIN_REDIRECT_URL            = "/"
     LOGIN_REDIRECT_URL_FAILURE    = "/"
@@ -36,6 +40,7 @@ URLconf (config/urls.py):
         PKCEOIDCAuthenticationRequestView,
         PKCEOIDCAuthenticationCallbackView,
         PKCEOIDCLogoutView,
+        PKCEOIDCOfflineFallbackView,
     )
 
     path("oidc/authenticate/",
@@ -56,6 +61,7 @@ AUTHENTICATION_BACKENDS:
     "django.contrib.auth.backends.ModelBackend"
 
 MIDDLEWARE:
+    "apps.core.auth_pkce.SilentSSOMiddleware"
     "apps.core.auth_pkce.OfflineSessionExpiryMiddleware"
 """
 
@@ -728,10 +734,12 @@ class PKCEOIDCLogoutView(OIDCLogoutView):
 class PKCEOIDCOfflineFallbackView(View):
     """Canonical zero-extra-dependency SEC-004 offline enclave fallback endpoint.
 
+    Implements server-side verification for the ``OFFLINE_CHALLENGE_VERIFY`` /
+    ``OFFLINE_CHALLENGE_RESPONSE`` contract (``AUTH_FLOW_SPECIFICATION.md`` §18).
     When iyou_idp (https://iyou.me) is unreachable, establishes an ephemeral
     Tier 2/3 sovereign session (<= 300s TTL) by directly verifying an Ed25519 W3C
     Verifiable Presentation (VP) assertion signed by the user's local iyou_home
-    desktop enclave bridge (127.0.0.1:9001).
+    desktop enclave bridge (``wss://home.iyou.me:9001`` / ``127.0.0.1:9001``).
 
     Gated behind settings.OFFLINE_AUTH_FALLBACK_ENABLED (default True).
     Fails closed on:
@@ -766,12 +774,15 @@ class PKCEOIDCOfflineFallbackView(View):
                 status=400,
             )
 
-        vp = body.get("vp")
+        vp = body.get("vp") or body.get("verifiablePresentation")
         challenge = body.get("challenge")
 
         if not vp or not isinstance(vp, dict) or not challenge or not isinstance(challenge, str):
             return JsonResponse(
-                {"error": "invalid_request", "message": "Missing 'vp' object or 'challenge' string."},
+                {
+                    "error": "invalid_request",
+                    "message": "Missing 'vp'/'verifiablePresentation' object or 'challenge' string.",
+                },
                 status=400,
             )
 
@@ -1009,18 +1020,31 @@ class PKCEOIDCOfflineFallbackView(View):
             }
         )
 
-    @staticmethod
-    def _has_dependent_claims(vp: dict) -> bool:
-        for k in vp:
-            if k.startswith("dep.") or k.startswith("dep_") or k == "dependent_claims":
-                return True
-        vcs = vp.get("verifiableCredential")
-        if isinstance(vcs, list):
-            for vc in vcs:
-                if isinstance(vc, dict):
-                    for k in vc:
-                        if k.startswith("dep.") or k.startswith("dep_") or k == "dependent_claims":
-                            return True
+    @classmethod
+    def _has_dependent_claims(cls, payload: Any) -> bool:
+        """Recursively detect any dep.*/dep_/dependent_claims keys or DependentTokenSlot markers."""
+        if isinstance(payload, dict):
+            for k, v in payload.items():
+                key_str = str(k)
+                if (
+                    key_str.startswith("dep.")
+                    or key_str.startswith("dep_")
+                    or key_str == "dependent_claims"
+                ):
+                    return True
+                if key_str == "type":
+                    types = v if isinstance(v, list) else [v]
+                    if any(
+                        isinstance(t, str) and "dependent" in t.lower()
+                        for t in types
+                    ):
+                        return True
+                if cls._has_dependent_claims(v):
+                    return True
+        elif isinstance(payload, list):
+            for item in payload:
+                if cls._has_dependent_claims(item):
+                    return True
         return False
 
     @staticmethod

@@ -10,10 +10,10 @@
 
     var RELAY_BROADCAST_TIMEOUT = 3000;
     var CONNECTION_TIMEOUT = 5000;
-    var SOCKET_POLL_INTERVAL = 100;
-    var SOCKET_POLL_TIMEOUT = 6000;
+    var SOCKET_OPEN_TIMEOUT = 6000;
+    var SIGN_EVENT_TIMEOUT_MS = 6000;
+    var OMNI_SIGN_TIMEOUT_MS = 60000;
     var ALIAS_DEBOUNCE_MS = 200;
-    var ALIAS_CONNECT_POLL_MAX_ATTEMPTS = 60;
     var MAX_RESOLVE_KEYS = 256;
     var PERSONA_QUERY_TIMEOUT_MS = 2500;
     var OMNI_RELAYS_KEY = "omni_relays";
@@ -295,6 +295,14 @@
         this.isProcessing = false;
         this.pendingSignedPayload = null;
         this._onMessage = null;
+        this._openWaiters = [];                // event-driven socket.onopen waiter queue
+        this._signResolvers = [];              // pending sign_event request entries
+        this._omniSignResolvers = [];          // pending OMNI_SIGN_REQUEST ballot entries
+        this._enclaveLocked = false;           // latest enclave_lock_state push frame
+        this._enclaveLockState = null;         // normalized lock-state metadata
+        this._signingPending = null;           // active signing_pending push frame metadata
+        this.SOCKET_OPEN_TIMEOUT = SOCKET_OPEN_TIMEOUT;
+        this.OMNI_SIGN_TIMEOUT_MS = OMNI_SIGN_TIMEOUT_MS;
         // Project Zero Trust Lens alias store (strictly in-memory Map, never persisted)
         this._aliasCache = new Map();          // normalized key -> { nickname, trust_level, badge, is_blocked } | null
         this._aliasQueue = new Set();          // normalized keys awaiting dispatch
@@ -426,20 +434,15 @@
             return;
         }
 
-        this.connect();
-        var attempts = 0;
-        var pollSocket = setInterval(function () {
-            attempts++;
-            if (self.socket && self.socket.readyState === WebSocket.OPEN) {
-                clearInterval(pollSocket);
+        this._whenSocketOpen(SOCKET_OPEN_TIMEOUT)
+            .then(function () {
                 dispatchAll();
-            } else if (attempts >= ALIAS_CONNECT_POLL_MAX_ATTEMPTS) {
-                clearInterval(pollSocket);
+            })
+            .catch(function () {
                 chunks.forEach(function (keys) {
                     self._failAliasBatch(self._dequeueAliasBatch(keys));
                 });
-            }
-        }, SOCKET_POLL_INTERVAL);
+            });
     };
 
     TauriBridgeClient.prototype._dequeueAliasBatch = function (keys) {
@@ -516,6 +519,60 @@
             : "ws://127.0.0.1:9001/";
     };
 
+    TauriBridgeClient.prototype._resolveOpenWaiters = function (socket) {
+        if (!this._openWaiters || !this._openWaiters.length) return;
+        var waiters = this._openWaiters.splice(0, this._openWaiters.length);
+        waiters.forEach(function (w) {
+            if (w.timer) clearTimeout(w.timer);
+            try { w.resolve(socket); } catch (e) { /* ignore */ }
+        });
+    };
+
+    TauriBridgeClient.prototype._rejectOpenWaiters = function (err) {
+        if (!this._openWaiters || !this._openWaiters.length) return;
+        var error = (err instanceof Error) ? err : new Error(String(err || "Bridge WebSocket failed to open"));
+        var waiters = this._openWaiters.splice(0, this._openWaiters.length);
+        waiters.forEach(function (w) {
+            if (w.timer) clearTimeout(w.timer);
+            try { w.reject(error); } catch (e) { /* ignore */ }
+        });
+    };
+
+    /**
+     * Event-driven socket readiness helper backed by `_openWaiters`.
+     * Resolves immediately when the socket is already OPEN; otherwise initiates
+     * `connect()` and settles when `socket.onopen`, `socket.onerror`, or the
+     * timeout fires (no interval polling).
+     */
+    TauriBridgeClient.prototype._whenSocketOpen = function (timeoutMs) {
+        var self = this;
+        var limit = (typeof timeoutMs === "number" && timeoutMs > 0) ? timeoutMs : SOCKET_OPEN_TIMEOUT;
+
+        if (this.socket && this.socket.readyState === WebSocket.OPEN) {
+            return Promise.resolve(this.socket);
+        }
+
+        return new Promise(function (resolve, reject) {
+            var waiter = {
+                resolve: resolve,
+                reject: reject,
+                timer: null
+            };
+            waiter.timer = setTimeout(function () {
+                var idx = self._openWaiters.indexOf(waiter);
+                if (idx !== -1) self._openWaiters.splice(idx, 1);
+                reject(new Error("Bridge WebSocket open timed out after " + limit + "ms"));
+            }, limit);
+
+            self._openWaiters.push(waiter);
+            self.connect();
+
+            if (self.socket && self.socket.readyState === WebSocket.OPEN) {
+                self._resolveOpenWaiters(self.socket);
+            }
+        });
+    };
+
     TauriBridgeClient.prototype.connect = function (onMessage) {
         this._onMessage = onMessage || null;
         this.hydrateCachedPersona();
@@ -524,7 +581,10 @@
 
         var self = this;
         var bridgeUrl = this.getBridgeUrl();
-        if (!bridgeUrl) return;
+        if (!bridgeUrl) {
+            this._rejectOpenWaiters(new Error("Bridge WebSocket URL is not configured"));
+            return;
+        }
 
         this.connectionLock = "CONNECTING";
         try {
@@ -534,6 +594,7 @@
                 if (!connected) {
                     self.connectionLock = "IDLE";
                     try { socket.close(); } catch (x) { /* ignore */ }
+                    self._rejectOpenWaiters(new Error("Bridge WebSocket connection timed out"));
                     if (self.isProcessing) self.showFallbackModal();
                 }
             }, CONNECTION_TIMEOUT);
@@ -544,6 +605,7 @@
                 self.connectionLock = "OPEN";
                 self.socket = socket;
                 window.activeFeedSocket = socket;
+                self._resolveOpenWaiters(socket);
                 var bridgeStatusEl = document.getElementById("persona-bridge-status");
                 if (bridgeStatusEl) {
                     bridgeStatusEl.textContent = "Bridge Connected";
@@ -563,6 +625,7 @@
                 clearTimeout(connectTimeout);
                 if (!connected) {
                     self.connectionLock = "IDLE";
+                    self._rejectOpenWaiters(new Error("Bridge WebSocket connection error"));
                     if (self._personaQueryActive) self.markPersonaBridgeOffline();
                     if (self.isProcessing) self.showFallbackModal();
                 }
@@ -572,6 +635,9 @@
                 self.socket = null;
                 window.activeFeedSocket = null;
                 self.connectionLock = "IDLE";
+                if (!connected) {
+                    self._rejectOpenWaiters(new Error("Bridge WebSocket closed before opening"));
+                }
                 var bridgeStatusEl = document.getElementById("persona-bridge-status");
                 if (bridgeStatusEl) {
                     bridgeStatusEl.textContent = "Bridge Offline";
@@ -584,6 +650,7 @@
             };
         } catch (err) {
             this.connectionLock = "IDLE";
+            this._rejectOpenWaiters(err);
             if (this._personaQueryActive) this.markPersonaBridgeOffline();
             if (this.isProcessing) this.showFallbackModal();
         }
@@ -918,24 +985,103 @@
                 return;
             }
 
+            if (message.type === "enclave_lock_state") {
+                this._onEnclaveLockState(message);
+                return;
+            }
+
+            if (message.type === "signing_pending") {
+                this._onSigningPending(message);
+                return;
+            }
+
             if (message.type === "peer_aliases_resolved") {
                 this._onPeerAliasesResolved(message);
                 return;
             }
 
+            if (message.type === "OMNI_SIGN_RESPONSE") {
+                this._signingPending = null;
+                var env = message.envelope || message;
+                var did = "";
+                if (env && Array.isArray(env.tags)) {
+                    var pTag = env.tags.find(function (t) { return t && t[0] === "p"; });
+                    if (pTag && pTag[1]) did = pTag[1];
+                }
+                var activeDid = (typeof window !== "undefined" && window.activeProfile && window.activeProfile.did) || "";
+                var omniResult = {
+                    type: "OMNI_SIGN_RESPONSE",
+                    protocol: message.protocol || "POLY_V2",
+                    req_id: message.req_id || null,
+                    voter_did: (env && (env.voter_did || env.did)) || did || activeDid,
+                    signature: (env && (env.sig || env.signature || env.voter_ed25519_signature)) || "",
+                    content: (env && env.content) || "",
+                    envelope: env
+                };
+                var omniItem = this._takeResolver(this._omniSignResolvers, message.req_id);
+                if (omniItem) {
+                    if (omniItem.timer) clearTimeout(omniItem.timer);
+                    if (typeof omniItem.resolve === "function") {
+                        omniItem.resolve(omniResult);
+                    }
+                }
+                if (typeof window !== "undefined" && typeof window.dispatchEvent === "function" && typeof CustomEvent === "function") {
+                    window.dispatchEvent(new CustomEvent("bridge:omni_sign_response", { detail: omniResult }));
+                }
+                return;
+            }
+
             if (message.type === "signed_event") {
+                this._signingPending = null;
                 var signedEvent = message.event;
-                if (this.pendingEvent && signedEvent) {
-                    this.pendingEvent.id = signedEvent.id;
-                    this.pendingEvent.sig = signedEvent.sig;
+                var signEntry = this._takeResolver(this._signResolvers, message.req_id);
+                var targetEvent = (signEntry && signEntry.event) || this.pendingEvent || signedEvent;
+                if (targetEvent && signedEvent) {
+                    targetEvent.id = signedEvent.id;
+                    targetEvent.sig = signedEvent.sig;
+                    if (signedEvent.pubkey && !targetEvent.pubkey) {
+                        targetEvent.pubkey = signedEvent.pubkey;
+                    }
                 }
+                this.pendingEvent = targetEvent;
                 if (this._onMessage) {
-                    this._onMessage(this.pendingEvent || signedEvent, signedEvent);
+                    this._onMessage(targetEvent || signedEvent, signedEvent);
                 }
-                if (this._signResolvers && this._signResolvers.length) {
-                    var resolver = this._signResolvers.shift();
-                    resolver(this.pendingEvent || signedEvent);
+                if (signEntry) {
+                    if (signEntry.timer) clearTimeout(signEntry.timer);
+                    if (typeof signEntry.resolve === "function") {
+                        signEntry.resolve(targetEvent || signedEvent);
+                    } else if (typeof signEntry === "function") {
+                        signEntry(targetEvent || signedEvent);
+                    }
                 }
+                return;
+            }
+
+            if (message.type === "error" || message.status === "error") {
+                this._signingPending = null;
+                var errCode = message.code || message.reason || "BRIDGE_ERROR";
+                var errMsg = message.message || message.reason || "Bridge signing request failed.";
+                if (errCode === "ERR_ENCLAVE_LOCKED") {
+                    this._onEnclaveLockState({ type: "enclave_lock_state", locked: true, reason: errCode });
+                }
+                var errObj = new Error(errMsg);
+                errObj.code = errCode;
+                var failedOmni = this._takeResolver(this._omniSignResolvers, message.req_id);
+                if (failedOmni) {
+                    if (failedOmni.timer) clearTimeout(failedOmni.timer);
+                    if (typeof failedOmni.reject === "function") failedOmni.reject(errObj);
+                }
+                var failedSign = this._takeResolver(this._signResolvers, message.req_id);
+                if (failedSign) {
+                    if (failedSign.timer) clearTimeout(failedSign.timer);
+                    if (typeof failedSign.resolve === "function") {
+                        failedSign.resolve(failedSign.event || this.pendingEvent || null);
+                    } else if (typeof failedSign === "function") {
+                        failedSign(this.pendingEvent || null);
+                    }
+                }
+                return;
             }
 
         } catch (err) {
@@ -945,43 +1091,249 @@
         }
     };
 
-    TauriBridgeClient.prototype.signEvent = function (event) {
+    TauriBridgeClient.prototype._takeResolver = function (queue, reqId) {
+        if (!queue || !queue.length) return null;
+        if (reqId) {
+            for (var i = 0; i < queue.length; i++) {
+                if (queue[i] && queue[i].reqId === reqId) {
+                    return queue.splice(i, 1)[0];
+                }
+            }
+        }
+        return queue.shift();
+    };
+
+    TauriBridgeClient.prototype._onEnclaveLockState = function (message) {
+        var isLocked = (typeof message.locked === "boolean")
+            ? message.locked
+            : (typeof message.is_locked === "boolean")
+                ? message.is_locked
+                : (String(message.state || "").toLowerCase() === "locked");
+        this._enclaveLocked = isLocked;
+        this._enclaveLockState = {
+            locked: isLocked,
+            state: isLocked ? "locked" : "unlocked",
+            reason: message.reason || null,
+            grace_remaining_secs: typeof message.grace_remaining_secs === "number" ? message.grace_remaining_secs : null,
+            raw: message
+        };
+        if (typeof window !== "undefined") {
+            window.enclaveLocked = isLocked;
+        }
+        var lockStatusEl = document.getElementById("persona-bridge-status");
+        if (lockStatusEl) {
+            if (isLocked) {
+                lockStatusEl.textContent = "Enclave Locked";
+                lockStatusEl.className = "text-amber-500 font-normal";
+            } else {
+                lockStatusEl.textContent = "Bridge Connected";
+                lockStatusEl.className = "text-emerald-500 font-normal";
+            }
+        }
+        if (typeof window !== "undefined" && typeof window.dispatchEvent === "function" && typeof CustomEvent === "function") {
+            window.dispatchEvent(new CustomEvent("enclave:lock_state", { detail: this._enclaveLockState }));
+            window.dispatchEvent(new CustomEvent("bridge:enclave_lock_state", { detail: this._enclaveLockState }));
+        }
+    };
+
+    TauriBridgeClient.prototype._extendPendingSignTimeout = function (reqId, timeoutMs) {
+        var targetMs = (typeof timeoutMs === "number" && timeoutMs > 0)
+            ? Math.max(timeoutMs, OMNI_SIGN_TIMEOUT_MS)
+            : OMNI_SIGN_TIMEOUT_MS;
+        var self = this;
+        var extendEntry = function (list, isOmni) {
+            if (!list || !list.length) return;
+            var entry = null;
+            if (reqId) {
+                for (var i = 0; i < list.length; i++) {
+                    if (list[i] && list[i].reqId === reqId) {
+                        entry = list[i];
+                        break;
+                    }
+                }
+            }
+            if (!entry && list.length === 1) {
+                entry = list[0];
+            }
+            if (!entry || typeof entry !== "object") return;
+            if (entry.timer) clearTimeout(entry.timer);
+            entry.timeoutMs = targetMs;
+            entry.timer = setTimeout(function () {
+                var idx = list.indexOf(entry);
+                if (idx !== -1) list.splice(idx, 1);
+                if (isOmni) {
+                    if (typeof entry.reject === "function") {
+                        entry.reject(new Error("Enclave bridge OMNI_SIGN_REQUEST timed out."));
+                    }
+                } else {
+                    if (self.isProcessing) self.showFallbackModal();
+                    if (typeof entry.resolve === "function") {
+                        entry.resolve(entry.event || self.pendingEvent);
+                    }
+                }
+            }, targetMs);
+        };
+        extendEntry(this._signResolvers, false);
+        extendEntry(this._omniSignResolvers, true);
+    };
+
+    TauriBridgeClient.prototype._onSigningPending = function (message) {
+        var pendingDetail = {
+            req_id: message.req_id || message.request_id || null,
+            action: message.action || message.request_type || null,
+            reason: message.reason || message.confirmation_reason || null,
+            message: message.message || "Confirm signing request in iyou_home.",
+            timeout_ms: typeof message.timeout_ms === "number" ? message.timeout_ms : OMNI_SIGN_TIMEOUT_MS,
+            raw: message
+        };
+        this._signingPending = pendingDetail;
+        this._extendPendingSignTimeout(pendingDetail.req_id, pendingDetail.timeout_ms);
+        if (typeof window !== "undefined" && typeof window.dispatchEvent === "function" && typeof CustomEvent === "function") {
+            window.dispatchEvent(new CustomEvent("enclave:signing_pending", { detail: pendingDetail }));
+            window.dispatchEvent(new CustomEvent("bridge:signing_pending", { detail: pendingDetail }));
+        }
+    };
+
+    TauriBridgeClient.prototype.signEvent = function (event, options) {
         this.pendingEvent = event;
         var self = this;
+        var isGovernanceBallot = !!(
+            event &&
+            (event.kind === 1112 || event.kind === 30023 || event.type === "OMNI_SIGN_REQUEST")
+        );
+        var responseTimeoutMs = (options && typeof options.timeoutMs === "number" && options.timeoutMs > 0)
+            ? options.timeoutMs
+            : (isGovernanceBallot ? OMNI_SIGN_TIMEOUT_MS : SIGN_EVENT_TIMEOUT_MS);
+        var reqId = uuidv4();
+        var request = { type: "sign_event", event: event, req_id: reqId };
+
+        var entry = {
+            resolve: null,
+            timer: null,
+            event: event,
+            reqId: reqId,
+            timeoutMs: responseTimeoutMs
+        };
+
         var promise = new Promise(function (resolve) {
+            entry.resolve = resolve;
             self._signResolvers = self._signResolvers || [];
-            self._signResolvers.push(resolve);
-            setTimeout(function () {
-                var idx = self._signResolvers.indexOf(resolve);
+            self._signResolvers.push(entry);
+            entry.timer = setTimeout(function () {
+                var idx = self._signResolvers.indexOf(entry);
                 if (idx !== -1) {
                     self._signResolvers.splice(idx, 1);
+                    if (self.isProcessing) self.showFallbackModal();
                     resolve(self.pendingEvent || event);
                 }
-            }, SOCKET_POLL_TIMEOUT + 1000);
+            }, responseTimeoutMs);
         });
 
-        if (!this.socket || this.socket.readyState !== WebSocket.OPEN) {
-            this.connect();
-        }
-
-        var request = { type: "sign_event", event: event };
-        var checkSocket = setInterval(function () {
-            if (self.socket && self.socket.readyState === WebSocket.OPEN) {
-                clearInterval(checkSocket);
+        this._whenSocketOpen(SOCKET_OPEN_TIMEOUT)
+            .then(function (socket) {
                 try {
-                    self.socket.send(JSON.stringify(request));
+                    socket.send(JSON.stringify(request));
                 } catch (err) {
-                    clearInterval(checkSocket);
-                    self.showFallbackModal();
+                    var idx = self._signResolvers.indexOf(entry);
+                    if (idx !== -1) {
+                        self._signResolvers.splice(idx, 1);
+                        if (entry.timer) clearTimeout(entry.timer);
+                        if (self.isProcessing) self.showFallbackModal();
+                        entry.resolve(self.pendingEvent || event);
+                    }
                 }
+            })
+            .catch(function () {
+                var idx = self._signResolvers.indexOf(entry);
+                if (idx !== -1) {
+                    self._signResolvers.splice(idx, 1);
+                    if (entry.timer) clearTimeout(entry.timer);
+                    if (self.isProcessing) self.showFallbackModal();
+                    entry.resolve(self.pendingEvent || event);
+                }
+            });
+
+        return promise;
+    };
+
+    /**
+     * Request sovereign Ed25519 signature over a canonical governance ballot
+     * (OMNI_SIGN_REQUEST / POLY_V2). Uses a 60s (60000ms) response timeout by
+     * default so users reviewing the interactive ballot prompt in iyou_home do
+     * not time out mid-read.
+     */
+    TauriBridgeClient.prototype.omniSignRequest = function (params, options) {
+        params = params || {};
+        var self = this;
+        var protocol = params.protocol || "POLY_V2";
+        var pollId = String(params.poll_id || params.pollId || "");
+        var optionId = String(params.option_id || params.optionId || "");
+        var timestamp = params.timestamp || Math.floor(Date.now() / 1000);
+        var profileId = params.profile_id || params.profileId || null;
+        var reqId = params.req_id || params.request_id || uuidv4();
+        var timeoutMs = (options && typeof options.timeoutMs === "number" && options.timeoutMs > 0)
+            ? options.timeoutMs
+            : ((typeof params.timeoutMs === "number" && params.timeoutMs > 0)
+                ? params.timeoutMs
+                : OMNI_SIGN_TIMEOUT_MS);
+
+        var payload = Object.assign(
+            {},
+            (params.payload && typeof params.payload === "object") ? params.payload : {},
+            {
+                poll_id: pollId,
+                option_id: optionId,
+                timestamp: timestamp
             }
-        }, SOCKET_POLL_INTERVAL);
-        setTimeout(function () {
-            if (self.isProcessing) {
-                clearInterval(checkSocket);
-                self.showFallbackModal();
-            }
-        }, SOCKET_POLL_TIMEOUT);
+        );
+
+        var requestFrame = {
+            type: "OMNI_SIGN_REQUEST",
+            protocol: protocol,
+            poll_id: pollId,
+            option_id: optionId,
+            timestamp: timestamp,
+            profile_id: profileId,
+            req_id: reqId,
+            payload: payload
+        };
+
+        return new Promise(function (resolve, reject) {
+            self._omniSignResolvers = self._omniSignResolvers || [];
+            var entry = {
+                resolve: resolve,
+                reject: reject,
+                timer: null,
+                reqId: reqId,
+                timeoutMs: timeoutMs
+            };
+            entry.timer = setTimeout(function () {
+                var idx = self._omniSignResolvers.indexOf(entry);
+                if (idx !== -1) {
+                    self._omniSignResolvers.splice(idx, 1);
+                    reject(new Error("Enclave bridge OMNI_SIGN_REQUEST timed out."));
+                }
+            }, timeoutMs);
+            self._omniSignResolvers.push(entry);
+
+            self._whenSocketOpen(SOCKET_OPEN_TIMEOUT)
+                .then(function (socket) {
+                    try {
+                        socket.send(JSON.stringify(requestFrame));
+                    } catch (err) {
+                        var idx = self._omniSignResolvers.indexOf(entry);
+                        if (idx !== -1) self._omniSignResolvers.splice(idx, 1);
+                        if (entry.timer) clearTimeout(entry.timer);
+                        reject(err);
+                    }
+                })
+                .catch(function (err) {
+                    var idx = self._omniSignResolvers.indexOf(entry);
+                    if (idx !== -1) self._omniSignResolvers.splice(idx, 1);
+                    if (entry.timer) clearTimeout(entry.timer);
+                    reject(err);
+                });
+        });
     };
 
     // ---------- NIP-04 End-to-End DM Cryptography ----------
@@ -1054,7 +1406,7 @@
             var deadline = setTimeout(function () {
                 cleanup();
                 reject(new Error("NIP-04 bridge request timed out"));
-            }, SOCKET_POLL_TIMEOUT);
+            }, SOCKET_OPEN_TIMEOUT);
             try { self.socket.addEventListener("message", awaitResponse); } catch (err) {
                 cleanup();
                 reject(err);

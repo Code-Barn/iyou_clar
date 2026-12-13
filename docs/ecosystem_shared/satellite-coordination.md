@@ -1,7 +1,7 @@
 # Satellite Coordination Index
 
 **Hub:** `omni_social`
-**Last synced:** 2026-12-06
+**Last synced:** 2026-12-13
 
 Each satellite repo has a `TODO.md` in its root, orchestrated from this central hub.
 Edit tasks here first, then propagate to the satellite repos via their agents.
@@ -109,12 +109,34 @@ Canonical spec: `docs/specs/STANDARD_UI_SPECIFICATION.md` §10.3 & §11 (`Cross-
 
 | Ticket | Target Repo | Status | Notes |
 |:---|:---|:---|:---|
-| SEC-001 | iyou_idp | Open | Tier 3 emergency bypass lockdown. Require manual infrastructure flag. |
+| SEC-001 | iyou_idp | ✅ Resolved (`3fa9fc7`) | Tier 3 emergency bypass locked down behind `DEBUG=True` + `IDP_ALLOW_EMERGENCY_BYPASS=True` (default `False`) + deploy check `auth_bridge.E001` (`213d6a7`, `3fa9fc7`). |
 | SEC-002 | iyou_home | Open | Remove bundled Let's Encrypt private key. Replace with ephemeral self-signed certs. |
-| SEC-003 | iyou_idp, iyou_home, did_rust, iyou_mobile | Open | did_rust submodule commit-hash alignment enforcement. |
-| SEC-004 | iyou_idp, iyou_home | Open | Central SPOF mitigation — offline auth fallback. |
-| SEC-005 | iyou_home | Open | Polling → Push migration (WebSocket/SSE). |
-| SEC-006 | iyou_home | Open | DNS hijack mitigation — cert pinning for wss://home.iyou.me:9001. |
+| SEC-003 | iyou_idp *(Resolved)*, iyou_home, did_rust, iyou_mobile | ✅ Resolved in `iyou_idp` (`3fa9fc7`) | `scripts/check_did_rust_pin.py` CI gitlink gate + RFC 8785 JCS parity (`auth_bridge/jcs.py`) shipped in `iyou_idp` (`18391c2`, `3fa9fc7`). Enclave-side CI pinning remains open for `iyou_home`/`iyou_mobile`. |
+| SEC-004 | iyou_idp *(Spec Complete)*, iyou_home, fleet satellites | 🟡 In Progress | `OFFLINE_CHALLENGE_VERIFY` (`<= 300s` TTL, Ed25519 verify, fail-closed on `dep.*` claims) codified in `AUTH_FLOW_SPECIFICATION.md` §18 & `docs/ecosystem_shared/auth_pkce.py`. Pending fleet satellite wiring (`/oidc/offline-verify/`, `OfflineSessionExpiryMiddleware`) and IdP-outage drill. |
+| SEC-005 | iyou_home, iyou_idp | Open | Polling → Push migration (WebSocket/SSE); polling remains transitional fallback until client parity. |
+| SEC-006 | iyou_home | Open | DNS hijack mitigation — cert pinning for `wss://home.iyou.me:9001`. |
+| SEC-007 | iyou_idp, iyou_home, did_rust | Future | Broaden DID ledger (`did:web` / `did:ethr` validation in `did_rust` with conformance vectors). |
+| SEC-008 | iyou_idp | ✅ Resolved (`3fa9fc7`) | Enforced `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`, `frame-ancestors 'none'`, `Cache-Control: no-store` on authorize/login + mandatory PKCE `S256` (no downgrade) on `/openid/token[/]` (`3fa9fc7`). |
+| AIRLOCK-BETA | iyou_idp | ✅ Complete (`94829ca`) | Per-tier `AirlockSettings` (`sovereign_gate_enabled`, `managed_gate_enabled`; migration `0017_airlocksettings`) + `auth_bridge/throttles.py` atomic Redis 429 rate limits & 5-failure OTP lockout. |
+
+#### Two-Stage Beta Rollout & Operator/Satellite Roadsigns (`iyou_idp` `94829ca`, `265c19d`)
+
+- **Stage 1 (Sovereign Open / Managed Gated):** Open Sovereign (`did:key`) sign-up via `AirlockSettings.sovereign_gate_enabled = False` (zero SMTP cost) while holding Managed (`did:web`) gated (`managed_gate_enabled = True`) until a dedicated transactional SMTP relay (SPF/DKIM/DMARC + webhooks + production quota) replaces consumer iCloud SMTP (`smtp.mail.me.com`).
+- **Stage 2 (Managed Public Opening):** Flip `managed_gate_enabled = False` only after the transactional SMTP relay cutover checklist (`iyou_idp/docs/OPERATOR_GUIDE.md` §5.1) is green.
+- **Reverse Proxy IP Trust (`IDP_TRUST_X_FORWARDED_FOR=true`):** Required behind reverse proxies/ingress (with ingress overwriting client-supplied `X-Forwarded-For`) so `auth_bridge/throttles.py` (`_client_ip()`) throttles real client IPs instead of collapsing traffic onto the proxy address.
+- **Redis AOF Persistence (`appendonly yes`):** All multi-worker pods must share a single Redis primary with `appendonly yes` and non-evicting auth-state policy; falling back to per-process LocMem splits RFC-002 invite budgets and rate-limit counters across workers.
+- **Zero-Custody Backup Responsibility (Sovereign Keys):** Sovereign (`did:key`) private keys exist solely inside `iyou_home` / `iyou_mobile` enclaves. Neither `iyou_idp` nor support can recover them — loss of device + encrypted `.iyoubackup` / paper seed phrase is permanent (`#sovereign-backup-roadsign`, `265c19d`). Managed (`did:web`) accounts are the recoverable path by design.
+
+### Fleet Silent SSO, Federated Logout & SEC-004 Parity Audit (2026-12-13)
+
+Canonical reference: `templates/core/auth_pkce.py` → synced to `docs/ecosystem_shared/auth_pkce.py` (loop-safe `prompt=none` `SilentSSOMiddleware`, chained `PKCEOIDCLogoutView` → `{IDP_BASE_PUBLIC_URL}/auth/logout/?next={IDP_LOGOUT_RETURN_URL}`, and `SEC-004` `PKCEOIDCOfflineFallbackView` + `OfflineSessionExpiryMiddleware`).
+
+| Tier / Group | Target Satellites | Silent SSO + Fed Logout | SEC-004 Offline Fallback | Action Needed |
+|:---|:---|:---|:---|:---|
+| **P0 — Operational / Active Missing Silent SSO & Federated Logout** | `iyou_hive`, `iyou_baba`, `iyou_life`, `iyou_help` | ❌ Missing | ❌ Missing | Ingest canonical `docs/ecosystem_shared/auth_pkce.py` (or SPA equivalent for `iyou_hive`), wire `SilentSSOMiddleware`, `PKCEOIDCLogoutView`, `IDP_LOGOUT_RETURN_URL`, `SSO_SILENT_ENABLED`, and SEC-004 `/oidc/offline-verify/` + `OfflineSessionExpiryMiddleware`. |
+| **P1 — Core & Active Satellites Needing SEC-004 Wiring** | `iyou_wun` (`7126262`), `iyou_poly`, `iyou_chat`, `iyou_link`, `iyou_name`, `iyou_safe`, `iyou_clar`, `iyou_dine`, `iyou_talk`, `iyou_play`, `dc_tech_website`, `iyou_ride` *(also delete/consolidate stale `apps/core/auth_pkce.py` vs `views_oidc.py`)* | ✅ Wired | ❌ Missing | Sync `PKCEOIDCOfflineFallbackView` + `OfflineSessionExpiryMiddleware` from `docs/ecosystem_shared/auth_pkce.py`, wire `path("oidc/offline-verify/", ...)` in `urls.py` and `OfflineSessionExpiryMiddleware` in `settings.py`. |
+| **P2 — Incubating / Creator Satellites Needing SEC-004 Wiring** | `iyou_meet` *(classes present in `auth_pkce.py`, URL & middleware unwired)*, `iyou_show`, `iyou_muse`, `iyou_hear`, `iyou_draw`, `iyou_blog` | ✅ Wired | 🟡 `iyou_meet` unwired; ❌ others missing | Wire `/oidc/offline-verify/` + `OfflineSessionExpiryMiddleware` (`iyou_meet` only needs URL + settings wiring; others also need class ingestion). |
+| **P3 — Early Onboarding / Incubating Satellites (Full PKCE + SSO + SEC-004)** | `iyou_walk`, `iyou_stay`, `iyou_dev`, `iyou_spot`, `iyou_peer` | ❌ Missing | ❌ Missing | Onboard canonical `docs/ecosystem_shared/auth_pkce.py` when bringing auth online (register `iyou_peer` in `sync_ecosystem_specs.py` once `docs/` layout exists). |
 
 ### DYNAMIC-L2-VOTING — Dynamic Ephemeral L2 Burners (Coercion-Resistant Governance)
 
@@ -288,5 +310,5 @@ Roadmap for `OMNI-DEP-GRAD-SPEC-V1` (`docs/specs/DEPENDENT_IDENTITY_AND_GRADUATI
 
 ## Sync Status
 
-- **Shared spec propagation** (`scripts/sync_ecosystem_specs.py`): Fully synchronized across 33 ecosystem repositories and enclaves carrying identical canonical copies of `AUTH_FLOW_SPECIFICATION.md`, `OMNI_SOCIAL_AUTH_STANDARDIZATION.md`, `PROJECT_ZERO_SPEC.md`, `OMNI_SOCIAL_PEER_FEDERATION_SPEC.md`, `DEPENDENT_IDENTITY_AND_GRADUATION_SPEC.md`, `RFC-006-universal-profile-metadata.md`, `SOVEREIGN_ENCLAVE_CORE_SPEC.md` (`OMNI-ENCLAVE-SPEC-V1`), `ENCLAVE_VISUAL_LANGUAGE_SPEC.md` (`OMNI-ENCLAVE-UI-V1`), `DEVELOPER_TRANSLATION_MANUAL.md`, `satellite-coordination.md`, `LONG_TERM_AUTH_TOPOLOGY.md`, `MULTI_TIER_IDENTITY_LIFECYCLE.md`, `STANDARD_UI_SPECIFICATION.md`, `PROTOCOL_INTEGRITY_AND_POST_MORTEM_GOVERNANCE.md`, `IMMEDIATE_INTEGRITY_EXECUTION_PLAN.md`, `_persona_enclave.html`, and `auth_pkce.py` under `docs/ecosystem_shared/`.
-- **Last sync:** 2026-12-06
+- **Shared spec propagation** (`scripts/sync_ecosystem_specs.py`): Fully synchronized across 33 ecosystem repositories and enclaves carrying identical canonical copies of `AUTH_FLOW_SPECIFICATION.md`, `OMNI_SOCIAL_AUTH_STANDARDIZATION.md`, `PROJECT_ZERO_SPEC.md`, `OMNI_SOCIAL_PEER_FEDERATION_SPEC.md`, `DEPENDENT_IDENTITY_AND_GRADUATION_SPEC.md`, `RFC-006-universal-profile-metadata.md`, `SOVEREIGN_ENCLAVE_CORE_SPEC.md` (`OMNI-ENCLAVE-SPEC-V1`), `ENCLAVE_VISUAL_LANGUAGE_SPEC.md` (`OMNI-ENCLAVE-UI-V1`), `DEVELOPER_TRANSLATION_MANUAL.md`, `satellite-coordination.md`, `SECURITY_HARDENING.md`, `LONG_TERM_AUTH_TOPOLOGY.md`, `MULTI_TIER_IDENTITY_LIFECYCLE.md`, `STANDARD_UI_SPECIFICATION.md`, `PROTOCOL_INTEGRITY_AND_POST_MORTEM_GOVERNANCE.md`, `IMMEDIATE_INTEGRITY_EXECUTION_PLAN.md`, `_persona_enclave.html`, and `auth_pkce.py` under `docs/ecosystem_shared/`.
+- **Last sync:** 2026-12-13
