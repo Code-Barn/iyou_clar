@@ -124,8 +124,8 @@ Any Django satellite may register `omni_identity_context` in `TEMPLATES[0]["OPTI
   - `T1` (amber, `title="Tier 1 Managed (did:web)"`) when `account_tier != "sovereign"` or `is_custodial`
   - `L{{ active_persona_level|default:1 }}` (violet for `L1`, amber for `L2+`, `title="Sovereign Persona"`) for sovereign sessions
 - **Public Profile Link (`#persona-public-profile-link`):**
-  - `href="https://{% if request.geographic_scope %}{{ request.geographic_scope }}.{% endif %}wun.iyou.me/{% firstof enclave_profile_slug user_handle user_did user.username %}"`
-  - Strictly uses URL-safe handle or DID — never spaced labels (e.g. `"Primary Identity (L1)"`) or raw JIDs.
+  - `href="https://{% if request.geographic_scope %}{{ request.geographic_scope }}.{% endif %}wun.iyou.me/{% if user_handle %}@{{ user_handle }}{% else %}profile/{% firstof user_did user.username %}/{% endif %}"`
+  - Uses canonical `/@<handle>` when `user_handle` is present (preserving `[` `]` brackets on L2+ handles) and falls back to `/profile/<did>/` when handleless — never spaced labels (e.g. `"Primary Identity (L1)"`) or raw JIDs.
 - **Link Deck Manager Action:** Compact secondary row `Manage @handle & Link Deck ↗` pointing to `https://link.iyou.me/manager` (`target="_blank" rel="noopener noreferrer"`).
 
 ### 5.2 Extensible Protocol Identifiers Schema (`enclave_protocol_identifiers`)

@@ -132,7 +132,7 @@
     <div class="px-2 py-1.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/50 space-y-0.5">
       <a id="persona-public-profile-link"
          data-geo-scope="{% if request.geographic_scope %}{{ request.geographic_scope }}{% endif %}"
-         href="https://{% if request.geographic_scope %}{{ request.geographic_scope }}.{% endif %}wun.iyou.me/{% firstof enclave_profile_slug user_handle user_did user.username %}"
+         href="https://{% if request.geographic_scope %}{{ request.geographic_scope }}.{% endif %}wun.iyou.me/{% if user_handle %}@{{ user_handle }}{% else %}profile/{% firstof user_did user.username %}/{% endif %}"
          target="_blank"
          rel="noopener noreferrer"
          class="flex items-center justify-between text-xs text-slate-700 dark:text-slate-200 hover:text-violet-500 dark:hover:text-violet-400 p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800/60 transition font-mono">
@@ -525,14 +525,18 @@
 
       var profileLink = document.getElementById("persona-public-profile-link");
       if (profileLink && (p.handle || p.did)) {
-        var slug = p.handle ? String(p.handle).replace(/^@/, "") : String(p.did);
-        var encodedSlug = encodeURIComponent(slug)
-          .replace(/%3A/gi, ":")
-          .replace(/%5B/gi, "[")
-          .replace(/%5D/gi, "]");
         var geo = profileLink.getAttribute("data-geo-scope") || "";
         var host = (geo ? geo + "." : "") + "wun.iyou.me";
-        profileLink.href = "https://" + host + "/" + encodedSlug;
+        var profileHandle = p.handle ? String(p.handle).replace(/^@/, "").trim() : "";
+        if (profileHandle) {
+          var encodedHandle = encodeURIComponent(profileHandle)
+            .replace(/%5B/gi, "[")
+            .replace(/%5D/gi, "]");
+          profileLink.href = "https://" + host + "/@" + encodedHandle;
+        } else if (p.did) {
+          var encodedDid = encodeURIComponent(String(p.did)).replace(/%3A/gi, ":");
+          profileLink.href = "https://" + host + "/profile/" + encodedDid + "/";
+        }
       }
 
       var liveNpub = p.npub || (p.nostr_pubkey_hex && typeof window.omniHexToNpub === "function" ? window.omniHexToNpub(p.nostr_pubkey_hex) : "");
