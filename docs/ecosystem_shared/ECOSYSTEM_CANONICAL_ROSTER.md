@@ -53,6 +53,7 @@ Protocol order, all 28 registered satellites:
 | 26 | baba | iyou_baba | https://baba.iyou.me | ring3 | INCUBATING | blue | STICKER VAULT | Sovereign Sticker Vault & Curation Foundry |
 | 27 | dine | iyou_dine | https://dine.iyou.me | ring3 | INCUBATING | amber | RESTAURANT OS | Sovereign Restaurant Operating System, 0% Take-Rate Settlement & Line-to-Floor Telemetry |
 | 28 | peer | iyou_peer | https://peer.iyou.me | ring3 | INCUBATING | emerald | P2P MESH | Autonomous Peer-to-Peer Mesh & Gossip Federation |
+| 29 | noti | iyou_noti | https://noti.iyou.me | ring3 | ACTIVE | blue | NOTIFICATIONS | Cross-Ecosystem Notification Orchestrator & Focus Engine |
 
 ## §3 Gatehouse & Native Enclaves Table
 

@@ -10,7 +10,7 @@ Edit tasks here first, then propagate to the satellite repos via their agents.
 
 ## TODO Registry
 
-### Ecosystem Satellites & Enclaves (28-Satellite + 2-Enclave Roster)
+### Ecosystem Satellites & Enclaves (29-Satellite + 2-Enclave Roster)
 
 | App | Repo | TODO.md | Auth Status | Key Items |
 |:---|:---|:---|:---|:---|
@@ -42,6 +42,7 @@ Edit tasks here first, then propagate to the satellite repos via their agents.
 | iyou_meet | `~/CODE_BASE/iyou_meet/` | [TODO.md](../../../iyou_meet/TODO.md) | 🟡 Incubating (target: PKCE Secretless) | Sovereign Video Conferencing & Physical Meetup Orchestration (WebRTC Jitsi + Geohash). Color: `emerald` (`#10B981`). Port: `8018`. Domain: `meet.iyou.me`. Client ID: `iyou-meet-satellite-client`. Cookie namespaces: `meet_sessionid`, `meet_csrftoken`. Badge: `VIDEO & RENDEZVOUS`. |
 | iyou_link | `~/CODE_BASE/iyou_link/` | [TODO.md](../../../iyou_link/TODO.md) | 🟡 Onboarding (target: PKCE Secretless) | **Global Handle Registrar & Sovereign Link Deck** — global `@handle` uniqueness & `[N]` collision registrar (`alice` → `alice[1]`), public `GET /api/deck/by-did/<did>/` resolver, and sovereign redirect gateway (`iyou-link-satellite-client`, port `8032`, badge `SHORT URL & ROUTING`). |
 | iyou_peer | `~/CODE_BASE/iyou_peer/` | [TODO.md](../../../iyou_peer/TODO.md) | 🟡 Incubating | Peer Advisory (1-on-1 practitioner mentorship, diagnostic audits & blueprint reviews). |
+| iyou_noti | `~/CODE_BASE/iyou_noti/` | [TODO.md](../../../iyou_noti/TODO.md) | ✅ Hardened / Operational | **Cross-Ecosystem Notification Orchestrator & Focus Engine** (Stage 1 prerequisite per `OMNI-MOBILE-STRATEGY-V1`). Color: `blue` (`#3B82F6` / `blue-500`). Domain: `noti.iyou.me`. Dev port: `8032`. Client ID: `iyou-noti-satellite-client`. Cookie namespaces: `noti_sessionid`, `noti_csrftoken`. Badge: `NOTIFICATIONS`. |
 
 ### Sovereign Hardware Enclaves & Native Bridges (Outside / Top of Map)
 
