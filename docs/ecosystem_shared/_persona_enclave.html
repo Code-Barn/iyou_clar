@@ -2,7 +2,14 @@
 <!-- Persona Enclave Quick-Switcher Partial (RFC-007 / OMNI-IDENTITY-ENCLAVE-V1) -->
 <div class="relative inline-block text-left font-mono"
      id="persona-switcher-container"
-     data-account-tier="{% if request.session.account_tier != 'sovereign' or is_custodial %}managed{% else %}sovereign{% endif %}">
+     data-account-tier="{% if request.session.account_tier != 'sovereign' or is_custodial %}managed{% else %}sovereign{% endif %}"
+     data-session-did="{% firstof user_did current_session_did user.username %}"
+     data-session-handle="{{ user_handle|default:'' }}"
+     data-session-display-name="{% firstof user_display_label user_display_name '' %}"
+     data-session-npub="{{ user_npub|default:'' }}"
+     data-session-level="{{ active_persona_level|default:1 }}"
+     data-idp-base-url="{% firstof idp_base_public_url IDP_BASE_PUBLIC_URL 'https://iyou.me' %}"
+     data-link-base-url="{% firstof iyou_link_base_url IYOU_LINK_BASE_URL 'https://link.iyou.me' %}">
   <button
     type="button"
     id="persona-switcher-btn"
@@ -162,9 +169,30 @@
     <!-- Persona List Target Container -->
     <div class="py-1 space-y-1" id="persona-list-container">
       <noscript>
-        <div class="px-3 py-3 text-center" id="persona-bridge-offline-notice">
-          <div class="text-[11px] font-mono text-amber-500 font-semibold mb-1">⚠️ Local Enclave Offline (Read-Only Session)</div>
-          <p class="text-[10px] text-slate-400 leading-tight">Your browser session is authenticated, but no local signing enclave was detected on this device. Start iyou_home on desktop (or use iyou_mobile) to sign posts and votes.</p>
+        <div class="px-2.5 py-2 space-y-2" id="persona-mobile-remote-session-card" data-remote-session="true">
+          <div class="flex items-center justify-between gap-2">
+            <span class="flex items-center gap-1.5 text-[10px] uppercase font-bold tracking-wider text-slate-500 dark:text-slate-400">
+              <span class="w-1.5 h-1.5 rounded-full bg-amber-500 inline-block"></span>
+              <span>Mobile / Remote Session</span>
+            </span>
+            <span class="text-[10px] px-1.5 py-0.5 rounded font-bold {% if request.session.account_tier != 'sovereign' or is_custodial %}bg-amber-100 dark:bg-amber-950/80 text-amber-700 dark:text-amber-300{% else %}bg-violet-100 dark:bg-violet-950/80 text-violet-700 dark:text-violet-300{% endif %}">
+              {% if request.session.account_tier != "sovereign" or is_custodial %}T1{% else %}L{{ active_persona_level|default:1 }}{% endif %}
+            </span>
+          </div>
+          <div class="p-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 space-y-1">
+            <div class="text-xs font-mono font-semibold text-slate-900 dark:text-slate-100 truncate">
+              {% if user_handle %}@{{ user_handle }}{% elif user_display_label %}{{ user_display_label }}{% else %}{% firstof user_did current_session_did user.username %}{% endif %}
+            </div>
+            <div class="text-[10px] font-mono text-slate-500 dark:text-slate-400 truncate">
+              {% firstof user_did current_session_did user.username %}
+            </div>
+            {% if user_npub %}
+            <div class="text-[10px] font-mono text-slate-500 dark:text-slate-400 truncate">{{ user_npub }}</div>
+            {% endif %}
+          </div>
+          <p class="text-[10px] text-slate-500 dark:text-slate-400 leading-snug text-center">
+            Open inside iyou_mobile&#39;s Mesh Browser for live 1-tap persona switching, or sign actions via iyou_mobile handoff.
+          </p>
         </div>
       </noscript>
       <div class="px-2 py-2 text-slate-400 text-center text-[11px] animate-pulse">
@@ -189,18 +217,163 @@
 </div>
 
 <script>
+  function _enclaveEscHtml(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#039;');
+  }
+
+  function _enclaveTruncate(val, head, tail) {
+    var raw = String(val == null ? '' : val).trim();
+    if (!raw) return '';
+    if (raw.length <= head + tail + 3) return raw;
+    return raw.slice(0, head) + '...' + raw.slice(-tail);
+  }
+
+  function _enclaveBase64Url(str) {
+    var text = String(str == null ? '' : str);
+    var bytes;
+    if (typeof TextEncoder !== 'undefined') {
+      bytes = new TextEncoder().encode(text);
+    } else {
+      var utf8 = unescape(encodeURIComponent(text));
+      bytes = new Uint8Array(utf8.length);
+      for (var i = 0; i < utf8.length; i++) bytes[i] = utf8.charCodeAt(i);
+    }
+    var bin = '';
+    for (var j = 0; j < bytes.length; j++) bin += String.fromCharCode(bytes[j]);
+    return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+
+  function launchMobilePersonaSwitchFallback(btnEl) {
+    if (window.bridgeClient && typeof window.bridgeClient.launchMobilePersonaSwitch === 'function') {
+      return window.bridgeClient.launchMobilePersonaSwitch(btnEl);
+    }
+    var wrapper = document.getElementById('persona-switcher-container');
+    var idpBase = ((wrapper && wrapper.getAttribute('data-idp-base-url')) || window.IDP_BASE_PUBLIC_URL || 'https://iyou.me').replace(/\/+$/, '');
+    var idpOrigin = idpBase;
+    try { idpOrigin = new URL(idpBase).origin; } catch (e) {}
+    var nextUrl = window.location.href;
+    var origLabel = btnEl ? (btnEl.getAttribute('data-orig-label') || btnEl.textContent.trim()) : '';
+    if (btnEl) {
+      if (!btnEl.getAttribute('data-orig-label')) btnEl.setAttribute('data-orig-label', origLabel);
+      btnEl.disabled = true;
+      btnEl.textContent = 'Opening iyou_mobile...';
+    }
+    var restore = function () {
+      if (!btnEl) return;
+      btnEl.disabled = false;
+      btnEl.textContent = origLabel || 'Switch Persona in iyou_mobile';
+    };
+    return fetch(idpBase + '/auth/challenge/', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+      body: JSON.stringify({ next: nextUrl })
+    })
+      .then(function (res) {
+        if (!res || !res.ok) throw new Error('Challenge mint failed');
+        return res.json();
+      })
+      .then(function (data) {
+        var ch = data && (data.challenge || data.challenge_id || data.id || data.uuid);
+        if (!ch) throw new Error('Missing challenge UUID');
+        var deepLink = 'iyouauth://sign?ch=' + encodeURIComponent(String(ch)) +
+          '&url=' + encodeURIComponent(idpOrigin) +
+          '&next=' + encodeURIComponent(_enclaveBase64Url(nextUrl));
+        window.location.href = deepLink;
+        setTimeout(restore, 1500);
+      })
+      .catch(function () {
+        restore();
+      });
+  }
+  window.iyouSwitchPersonaInMobile = window.iyouSwitchPersonaInMobile || launchMobilePersonaSwitchFallback;
+
   function markEnclaveOffline() {
+    if (window.bridgeClient && typeof window.bridgeClient.markPersonaBridgeOffline === 'function') {
+      window.bridgeClient.markPersonaBridgeOffline();
+      return;
+    }
     var pill = document.getElementById('persona-bridge-status');
     if (pill && pill.textContent.indexOf('Managed') === -1 && pill.textContent.indexOf('Custodial') === -1) {
       pill.textContent = 'BRIDGE OFFLINE';
       pill.className = 'text-amber-500 font-normal';
     }
+    var wrapper = document.getElementById('persona-switcher-container');
     var container = document.getElementById('persona-list-container');
-    if (container) {
-      container.innerHTML = '<div class="px-3 py-3 text-center" id="persona-bridge-offline-notice">' +
-        '<div class="text-[11px] font-mono text-amber-500 font-semibold mb-1">⚠️ Local Enclave Offline (Read-Only Session)</div>' +
-        '<p class="text-[10px] text-slate-400 leading-tight">Your browser session is authenticated, but no local signing enclave was detected on this device. Start iyou_home on desktop (or use iyou_mobile) to sign posts and votes.</p>' +
-        '</div>';
+    if (!container) return;
+
+    var did = (wrapper && wrapper.getAttribute('data-session-did')) || (document.getElementById('persona-identity-did') ? document.getElementById('persona-identity-did').textContent.trim() : '');
+    var handle = ((wrapper && wrapper.getAttribute('data-session-handle')) || '').replace(/^@/, '').trim();
+    var displayName = (wrapper && wrapper.getAttribute('data-session-display-name')) || '';
+    var npub = (wrapper && wrapper.getAttribute('data-session-npub')) || '';
+    var accountTier = (wrapper && wrapper.getAttribute('data-account-tier')) || 'sovereign';
+    var levelNum = parseInt((wrapper && wrapper.getAttribute('data-session-level')) || '1', 10) || 1;
+    var isManaged = accountTier !== 'sovereign';
+    var tierBadge = isManaged ? 'T1' : ('L' + levelNum);
+    var badgeClass = (isManaged || levelNum > 1)
+      ? 'bg-amber-100 dark:bg-amber-950/80 text-amber-700 dark:text-amber-300'
+      : 'bg-violet-100 dark:bg-violet-950/80 text-violet-700 dark:text-violet-300';
+    var primaryLabel = handle ? ('@' + handle) : (displayName || (did ? _enclaveTruncate(did, 18, 6) : 'Active Session'));
+    var truncatedDid = did ? _enclaveTruncate(did, 18, 6) : 'No DID in session';
+    var truncatedNpub = npub ? _enclaveTruncate(npub, 14, 6) : '';
+
+    container.innerHTML =
+      '<div class="px-2.5 py-2 space-y-2" id="persona-mobile-remote-session-card" data-remote-session="true">' +
+        '<div class="flex items-center justify-between gap-2">' +
+          '<span class="flex items-center gap-1.5 text-[10px] uppercase font-bold tracking-wider text-slate-500 dark:text-slate-400">' +
+            '<span class="w-1.5 h-1.5 rounded-full bg-amber-500 inline-block"></span>' +
+            '<span>Mobile / Remote Session</span>' +
+          '</span>' +
+          '<span class="text-[10px] px-1.5 py-0.5 rounded font-bold ' + badgeClass + '">' + _enclaveEscHtml(tierBadge) + '</span>' +
+        '</div>' +
+        '<div class="p-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 space-y-1">' +
+          '<div class="flex items-start justify-between gap-2">' +
+            '<div class="min-w-0">' +
+              '<div id="remote-session-display-name" class="text-xs font-mono font-semibold text-slate-900 dark:text-slate-100 truncate">' + _enclaveEscHtml(primaryLabel) + '</div>' +
+              '<div id="remote-session-did" title="' + _enclaveEscHtml(did) + '" class="text-[10px] font-mono text-slate-500 dark:text-slate-400 truncate">' + _enclaveEscHtml(truncatedDid) + '</div>' +
+              (truncatedNpub ? '<div id="remote-session-npub" title="' + _enclaveEscHtml(npub) + '" class="text-[10px] font-mono text-slate-500 dark:text-slate-400 truncate">' + _enclaveEscHtml(truncatedNpub) + '</div>' : '') +
+            '</div>' +
+            (did ? '<button type="button" id="remote-session-copy-did-btn" onclick="copyPersonaDid()" class="shrink-0 px-2 py-1 rounded-lg text-[10px] font-mono font-semibold text-violet-700 dark:text-violet-300 border border-violet-200 dark:border-violet-800 hover:bg-violet-100 dark:hover:bg-violet-950/60 transition">Copy DID</button>' : '') +
+          '</div>' +
+        '</div>' +
+        '<button type="button" id="switch-persona-mobile-btn" onclick="window.iyouSwitchPersonaInMobile(this)" class="w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-violet-600 hover:bg-violet-500 text-white font-mono text-[11px] font-semibold shadow-sm transition">' +
+          '<span>Switch Persona in iyou_mobile</span>' +
+        '</button>' +
+        '<p class="text-[10px] text-slate-500 dark:text-slate-400 leading-snug text-center">' +
+          'Open inside iyou_mobile&#39;s Mesh Browser for live 1-tap persona switching, or sign actions via iyou_mobile handoff.' +
+        '</p>' +
+      '</div>';
+
+    if (did && typeof fetch === 'function' && !window.__omniRemoteDeckFetchedDid) {
+      window.__omniRemoteDeckFetchedDid = did;
+      var linkBase = ((wrapper && wrapper.getAttribute('data-link-base-url')) || window.IYOU_LINK_BASE_URL || 'https://link.iyou.me').replace(/\/+$/, '');
+      var encodedDid = encodeURIComponent(did).replace(/%3A/gi, ':');
+      fetch(linkBase + '/api/deck/by-did/' + encodedDid + '/', { headers: { 'Accept': 'application/json' } })
+        .then(function (res) { return res && res.ok ? res.json() : null; })
+        .then(function (data) {
+          if (!data || typeof data !== 'object') return;
+          var nextHandle = data.handle ? String(data.handle).replace(/^@/, '').trim() : '';
+          var nextName = data.display_name ? String(data.display_name).trim() : '';
+          var nameEl = document.getElementById('remote-session-display-name');
+          if (nameEl && (nextHandle || nextName)) {
+            nameEl.textContent = nextHandle ? ('@' + nextHandle) : nextName;
+          }
+          window.dispatchEvent(new CustomEvent('meshProfileSync', {
+            detail: {
+              did: did,
+              handle: nextHandle,
+              display_name: nextName,
+              nip05: data.nip05 || '',
+              avatar_url: data.avatar_url || '',
+              nostr_pubkey_hex: data.nostr_pubkey_hex || ''
+            }
+          }));
+        })
+        .catch(function () {});
     }
   }
   window.markEnclaveOffline = markEnclaveOffline;
@@ -329,6 +502,11 @@
       }
 
       var container = document.getElementById("persona-switcher-container");
+      if (container) {
+        if (p.did) container.setAttribute("data-session-did", String(p.did));
+        if (p.handle) container.setAttribute("data-session-handle", String(p.handle).replace(/^@/, ""));
+        if (p.display_name || p.name) container.setAttribute("data-session-display-name", String(p.display_name || p.name));
+      }
       var isSovereign = !container || container.getAttribute("data-account-tier") === "sovereign";
       var rawLevel = (p.level !== undefined && p.level !== null) ? p.level : p.persona_level;
       if (isSovereign && rawLevel !== undefined && rawLevel !== null) {
@@ -359,6 +537,7 @@
 
       var liveNpub = p.npub || (p.nostr_pubkey_hex && typeof window.omniHexToNpub === "function" ? window.omniHexToNpub(p.nostr_pubkey_hex) : "");
       if (liveNpub) {
+        if (container) container.setAttribute("data-session-npub", String(liveNpub));
         var protoWrap = document.getElementById("persona-protocol-identifiers");
         var nostrEls = document.querySelectorAll('[data-enclave-protocol="nostr"]');
         nostrEls.forEach(function (el) {

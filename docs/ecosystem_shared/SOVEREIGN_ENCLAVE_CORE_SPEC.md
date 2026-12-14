@@ -442,7 +442,87 @@ Form-factor responsiveness must never bifurcate security logic. All enclave clie
 
 ---
 
-## 7. Compliance Checklist for Enclave Audits
+## 7. Mobile Sovereign Browser Bridge & Deep-Link Signing (`iyou_mobile`)
+
+Because mobile operating systems (`iOS` / `Android`) prohibit background loopback daemons (`127.0.0.1:9001`), mobile pocket enclaves (`iyou_mobile_swift`, `iyou_mobile_kotlin`) bridge satellite web applications through two complementary Tier A channels:
+1. **In-App Sovereign Mesh Browser (`window.__IYOU_NATIVE_BRIDGE__`)** — direct WebView RPC injection with zero localhost ports.
+2. **External Mobile Browser / PWA Handoff (`iyouauth://sign` & `iyouauth://sign-event`)** — zero-custody deep-link handoff from mobile Safari, Chrome, or Home Screen PWAs.
+
+### 7.1 In-App WebView Native Bridge Contract (`window.__IYOU_NATIVE_BRIDGE__`)
+When `iyou_mobile` opens any `iyou_` satellite inside its embedded Sovereign Mesh Browser (`WKWebView` on iOS / `WebView` on Android), the native shell injects `window.__IYOU_NATIVE_BRIDGE__` prior to document script evaluation:
+
+```ts
+interface IyouNativeBridge {
+  /**
+   * Executes a canonical :9001-equivalent RPC frame directly against the native
+   * mobile enclave core (`did_rust` / `did_rust_uniffi`) without opening any
+   * TCP or WebSocket port.
+   *
+   * Resolves to a canonical bridge response frame (or rejects / resolves with
+   * `{ type: "error", code: "ERR_ENCLAVE_LOCKED" | "ERR_ANCHOR_AIRGAPPED" | ... }`).
+   */
+  request(payload: Record<string, unknown>): Promise<Record<string, unknown> | string>;
+
+  /**
+   * Optional unsolicited push subscription (e.g. `enclave_lock_state`,
+   * `profile_sync`, `signing_pending`). Shells may alternatively dispatch
+   * `window.dispatchEvent(new CustomEvent("iyou:native_bridge_message", { detail: frame }))`.
+   */
+  onMessage?: (listener: (frame: Record<string, unknown> | string) => void) => void;
+}
+```
+
+#### Detection & Transport Precedence (`bridge_client.js`)
+1. Before opening a WebSocket to `wss://home.iyou.me:9001/`, `bridge_client.js` checks `typeof window.__IYOU_NATIVE_BRIDGE__?.request === "function"`.
+2. When present, `bridge_client.js` **MUST NOT** open a `:9001` WebSocket. All outbound RPC frames are routed through `window.__IYOU_NATIVE_BRIDGE__.request(payload)` and dispatched through the identical `_handleMessage()` pipeline (`profile_sync`, `personas_list`, `signed_event`, `OMNI_SIGN_RESPONSE`, `POLY_CREDENTIAL_PRESENTATION`, `peer_aliases_resolved`, `enclave_lock_state`, `error`).
+3. **Supported RPCs:**
+   - `get_profile` → `profile_sync`
+   - `list_profiles` / `LIST_PERSONAS` → `personas_list` / `profiles_list` / `LIST_PERSONAS_RESPONSE` (strictly excluding `derivation_index == 0`)
+   - `set_active_profile` → `profile_sync` / `profile_activated` / `active_profile_changed` / `SET_ACTIVE_PERSONA_RESPONSE`
+   - `sign` → `signed` (OIDC/VP challenge assertion)
+   - `sign_event` → `signed_event` (BIP-340 secp256k1 Nostr event)
+   - `OMNI_SIGN_REQUEST` → `OMNI_SIGN_RESPONSE` (governance ballot envelope)
+   - `NIP04_ENCRYPT` → `NIP04_ENCRYPT_RESPONSE`
+   - `NIP04_DECRYPT` → `NIP04_DECRYPT_RESPONSE`
+   - `POLY_CREDENTIAL_REQUEST` → `POLY_CREDENTIAL_PRESENTATION`
+   - `RESOLVE_PEER_ALIASES` → `peer_aliases_resolved`
+4. **UI Status & Parity:** While connected via `window.__IYOU_NATIVE_BRIDGE__`, the enclave header status pill renders **`BRIDGE ONLINE · MOBILE ENCLAVE`** (`text-emerald-500`) and hydrates the full `L1` + `L2+` persona switcher identically to desktop `iyou_home`.
+5. **Security Invariants:** Native WebView injection **MUST** enforce identical backend lock (`ERR_ENCLAVE_LOCKED`), Level 0 air-gap (`ERR_ANCHOR_AIRGAPPED`), and explicit user confirmation policies as `:9001`. The WebView bridge **MUST** be restricted to trusted `*.iyou.me` / `iyou.me` HTTPS origins.
+
+### 7.2 External Mobile Browser / PWA Persona Switch Handoff (`iyouauth://sign`)
+When neither `wss://home.iyou.me:9001/` nor `window.__IYOU_NATIVE_BRIDGE__` is reachable (e.g., mobile Safari or an installed Home Screen PWA):
+1. `_persona_enclave.html` and `bridge_client.js` preserve the user's active session identity inside `#persona-list-container` via an actionable **Mobile / Remote Session** card showing display name / `@handle` (from template data attributes + fail-open `GET https://link.iyou.me/api/deck/by-did/<did>/`), truncated `did:key` / `npub`, and a 1-click **Copy DID** button.
+2. Tapping **"Switch Persona in `iyou_mobile`"** mints a fresh challenge via `POST {IDP_BASE_PUBLIC_URL}/auth/challenge/` (body `{ "next": window.location.href }`) and navigates to:
+   ```
+   iyouauth://sign?ch=<uuid>&url=<encodeURIComponent(idp_origin)>&next=<encodeURIComponent(base64url(next_url))>
+   ```
+3. `iyou_mobile` presents the user's `L1` and `L2+` persona picker (never `L0`), signs the challenge with the selected persona, verifies via `POST /auth/mobile-verify/`, and redirects the browser straight back to `next_url`.
+
+### 7.3 Deep-Link Event Signing Protocol (`iyouauth://sign-event`)
+Satellite composers and governance ballot modals call `window.iyouSignEventWithFallback(unsignedEvent, options)`:
+- **Connected Path:** If `:9001` or `window.__IYOU_NATIVE_BRIDGE__` is connected, the event is signed directly through the active enclave bridge (`bridgeClient.signEvent()`).
+- **Deep-Link Fallback Path:** When no local or native bridge is connected, `bridge_client.js` extracts the canonical unsigned Nostr event fields:
+  ```json
+  {
+    "kind": 1,
+    "created_at": 1765650000,
+    "tags": [],
+    "content": "..."
+  }
+  ```
+  UTF-8 base64url-encodes the compact JSON (no `=` padding, `+` → `-`, `/` → `_`), and navigates to:
+  ```
+  iyouauth://sign-event?event=<base64url_json>&return_url=<encodeURIComponent(window.location.href)>
+  ```
+- **Mobile Enclave Execution (`iyou_mobile_swift` / `iyou_mobile_kotlin`):**
+  1. Decode and validate `event` (`kind`, `created_at`, `tags`, `content`) and verify `return_url` is an allowed `https:` `*.iyou.me` / `iyou.me` (or configured local dev) return target.
+  2. Display a human-readable confirmation sheet showing the target persona (`L1` / `L2+`, never `L0`), event `kind`, content preview, and destination relay (`wss://relay.iyou.me`).
+  3. Require hardware biometric / local unlock gate authorization per §4.
+  4. Sign via `did_rust` / `did_rust_uniffi` secp256k1 BIP-340 Schnorr, broadcast `["EVENT", signedEvent]` to `wss://relay.iyou.me` (and configured user relays), and redirect back to `return_url`.
+
+---
+
+## 8. Compliance Checklist for Enclave Audits
 
 Every sovereign enclave release candidate **MUST** pass this verification matrix before production deployment:
 
@@ -466,3 +546,5 @@ Every sovereign enclave release candidate **MUST** pass this verification matrix
 - [ ] **Symmetrical Companion Unpair:** Mobile "Unpair & Wipe" zeroes local storage and emits signed `kind: 24133` self-revocation event (`iyou-device-unpair`).
 - [ ] **Compromise Escalation Flow:** Revocation UI distinguishes uncompromised retirement from suspected compromise, guiding users to L1 persona rotation and Kind 9113 attestation revocations.
 - [ ] **Simple Mode:** Toggling Simple Mode hides hex keys and derivation paths, presenting human-readable labels.
+- [ ] **In-App Sovereign Browser Bridge (`window.__IYOU_NATIVE_BRIDGE__`):** Mobile WebView shells inject `window.__IYOU_NATIVE_BRIDGE__.request(payload)` on trusted `iyou.me` / `*.iyou.me` origins, support all canonical RPCs without localhost ports, and enforce `ERR_ENCLAVE_LOCKED` and `ERR_ANCHOR_AIRGAPPED`.
+- [ ] **Deep-Link Event Signing (`iyouauth://sign-event`):** Mobile enclaves decode base64url unsigned Nostr event payloads, display explicit confirmation UI, enforce biometric/PIN gate + `L0` exclusion, sign via `did_rust`, broadcast to `wss://relay.iyou.me`, and return to validated `return_url`.
